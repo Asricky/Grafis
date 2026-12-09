@@ -1,0 +1,2 @@
+create or replace function public.list_requests() returns setof jsonb language sql stable security definer set search_path='' as $$
+ select (to_jsonb(r)-'first_review_pic_id'-'accepted_pic_id'-'brief_json')||jsonb_build_object('brief',case when r.requester_id=auth.uid() then r.brief else r.submitted_brief end,'title',case when r.requester_id=auth.uid() then coalesce(r.brief->>'title',r.title) else r.submitted_brief->>'title' end) from public.requests r where public.can_read_request(r.id) order by r.updated_at desc,r.id$$;

@@ -1,0 +1,17 @@
+node_modules/
+.next/
+.env*
+!.env.example
+.local/
+.npm-cache/
+test-results/
+playwright-report/
+*.tsbuildinfo
+supabase/.temp/
+supabase/.branches/
+*.docx
+*.xlsx
+*.xlsm
+*.zip
+docs/screenshots/
+docs/design-evidence/
