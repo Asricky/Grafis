@@ -163,7 +163,7 @@ const COPY: Record<Mode, { title: string; lead: string; submit: string }> = {
   },
   daftar: {
     title: "Daftar",
-    lead: "Isi nama, divisi, dan kata sandi, atau daftar dengan Google. Akunmu jadi PJ divisi itu.",
+    lead: "Isi nama, divisi, dan kata sandi, atau daftar dengan Google. Kamu bisa langsung kirim request. Request divisimu terbuka setelah admin DCM menyetujui akunmu.",
     submit: "Buat akun",
   },
 };

@@ -1,6 +1,6 @@
 # DCM Workspace
 
-Request tracker for the DCM (Digital Creative Multimedia) division of GenBI Telkom University. Other divisions send design requests. The DCM team checks each brief, designs, gets approval, and publishes. Everyone who signs in sees the shared content calendar.
+Request tracker for the DCM (Digital Creative Multimedia) division of GenBI Telkom University. Other divisions send design requests. The DCM team checks each brief, designs, gets approval, and publishes. Approved accounts see the shared content calendar.
 
 The app is a mobile-first PWA with a desktop layout. It runs on Cloudflare Pages and keeps its data in a Google Sheets spreadsheet.
 

@@ -91,7 +91,7 @@ function PasswordCard() {
     if (!parsed.success || Object.keys(errs).length) return;
     try {
       await change.mutateAsync(parsed.data);
-      toast(hasPassword ? "Kata sandi diganti" : "Kata sandi dibuat");
+      toast(hasPassword ? "Kata sandi diganti. Perangkat lain otomatis keluar." : "Kata sandi dibuat");
       setOpen(false);
       setCurrent("");
       setNext("");
@@ -141,8 +141,10 @@ function PasswordCard() {
 }
 
 export default function Profile() {
-  const { me, isAdmin, departments, settings } = useSession();
+  const { me, isAdmin, departments, settings, pendingUsers } = useSession();
   const save = useUpdateProfile();
+  // A PJ picks a division once; after that only an admin moves them, since it decides what they can read.
+  const divisionLocked = !isAdmin && !!me.department;
   const { signOut, pending: signingOut } = useSignOut();
   const toast = useToast();
   const [name, setName] = useState(me.name);
@@ -175,6 +177,7 @@ export default function Profile() {
               <p className="truncate font-mono text-label text-muted">{me.email || me.department}</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <Pill tone={isAdmin ? "cobalt" : "slate"}>{ROLE_LABEL[me.role]}</Pill>
+                {me.status === "pending" && <Pill tone="amber">Menunggu persetujuan</Pill>}
                 {me.teamRoles.map((r) => (
                   <Pill key={r} tone="teal">
                     {TEAM_ROLE_LABEL[r]}
@@ -195,8 +198,10 @@ export default function Profile() {
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
                 placeholder="Pilih divisi"
-                options={departments.filter((d) => d.active).map((d) => ({ value: d.name, label: d.name }))}
+                options={departments.filter((d) => d.active || d.name === me.department).map((d) => ({ value: d.name, label: d.name }))}
                 error={errors.department}
+                disabled={divisionLocked}
+                hint={divisionLocked ? "Pindah divisi? Minta admin DCM mengubahnya." : undefined}
               />
               {errors._form && <p className="text-sm font-medium text-coral animate-fade-in">{errors._form}</p>}
               <Button type="submit" disabled={!dirty} loading={save.isPending}>
@@ -212,15 +217,16 @@ export default function Profile() {
             <Card className="p-2">
               <h2 className="px-3 pt-2 pb-1 text-label font-semibold text-muted">Kelola DCM Workspace</h2>
               {[
-                { to: "/admin/users", label: "Pengguna dan peran", icon: Users },
-                { to: "/admin/settings", label: "Pengaturan dan aturan", icon: Settings },
-                { to: "/admin/import", label: "Impor Content Matrix", icon: FileUp },
+                { to: "/admin/users", label: "Pengguna dan peran", icon: Users, badge: pendingUsers ? `${pendingUsers} menunggu` : "" },
+                { to: "/admin/settings", label: "Pengaturan dan aturan", icon: Settings, badge: "" },
+                { to: "/admin/import", label: "Impor Content Matrix", icon: FileUp, badge: "" },
               ].map((l) => (
                 <Link key={l.to} to={l.to} viewTransition className={ROW}>
                   <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-ice text-orbit-deep">
                     <l.icon className="size-[18px]" />
                   </span>
                   <span className="min-w-0 flex-1 truncate">{l.label}</span>
+                  {l.badge && <Pill tone="amber">{l.badge}</Pill>}
                   <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
                 </Link>
               ))}

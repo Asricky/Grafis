@@ -11,7 +11,7 @@ import { useRequests } from "../lib/hooks";
 import { RequestCard, RequestCardSkeleton } from "../components/RequestBits";
 import { TopBar } from "../components/TopBar";
 import { ArrowLink, Block, FormatBars, MonthlyChart, StageCircles } from "../components/Dashboard";
-import { ButtonLink, Card, cx, EmptyState, IconLink, SectionLink, SectionTitle, Skeleton, StatusPill } from "../components/ui";
+import { ButtonLink, Card, cx, EmptyState, IconLink, Notice, SectionLink, SectionTitle, Skeleton, StatusPill } from "../components/ui";
 
 /** The white search pill from the reference's header. */
 function SearchPill({ placeholder, className }: { placeholder: string; className?: string }) {
@@ -144,6 +144,7 @@ function PjHome() {
   const { me, settings } = useSession();
   const today = todayWIB();
   const mine = useRequests("mine");
+  const approved = me.status === "active";
   const dept = useRequests("department", !!me.department);
   const policy = settings.policy;
   const earliest = earliestPublishDate(today, policy);
@@ -164,6 +165,12 @@ function PjHome() {
     <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-6">
       <div className="min-w-0 space-y-4">
         <TopBar className="mb-2" action={<HeaderSearch placeholder="Cari judul atau kode" />} />
+
+        {!approved && (
+          <Notice tone="amber" title="Akunmu menunggu persetujuan admin DCM">
+            Kamu sudah bisa mengirim dan memantau request-mu. Request divisi {me.department || "kamu"} dan jadwal divisi lain muncul setelah akunmu disetujui.
+          </Notice>
+        )}
 
         {mine.isPending ? (
           <Skeleton className="h-[136px] w-full rounded-card" />
@@ -201,7 +208,7 @@ function PjHome() {
               <ButtonLink to="/requests/new" variant="light" icon={<Plus className="size-4" />}>
                 Buat request
               </ButtonLink>
-              {me.department && policy.weeklyMode !== "off" && (
+              {me.department && approved && policy.weeklyMode !== "off" && (
                 <span className="rounded-full bg-white/16 px-3 py-1.5 font-mono text-label">
                   Kuota minggu ini {used}/{policy.weeklyCap}
                 </span>
@@ -344,7 +351,7 @@ function Figure({ label, value, note, to, pending }: { label: string; value: num
 }
 
 function AdminHome() {
-  const { me, settings, departments } = useSession();
+  const { me, settings, departments, pendingUsers } = useSession();
   const today = todayWIB();
   const policy = settings.policy;
   const all = useRequests("all");
@@ -363,6 +370,14 @@ function AdminHome() {
     <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-6">
       <div className="min-w-0 space-y-4">
         <TopBar className="mb-2" action={<HeaderSearch placeholder="Cari judul atau kode" />} />
+        {!!pendingUsers && (
+          <Notice tone="amber" title={`${pendingUsers} akun baru menunggu persetujuan`}>
+            <p>Sampai disetujui, mereka hanya melihat request miliknya sendiri.</p>
+            <Link to="/admin/users" viewTransition className="inline-flex h-11 items-center font-semibold text-ink underline underline-offset-4">
+              Buka Pengguna
+            </Link>
+          </Notice>
+        )}
         <div className="xl:hidden">
           <AdminFocus items={items} today={today} pending={all.isPending} />
         </div>

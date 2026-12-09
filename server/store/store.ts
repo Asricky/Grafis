@@ -33,6 +33,8 @@ import type { Activity, AppSettings, Department, Program, RequestItem, User } fr
 import { todayWIB } from "../../shared/dates";
 
 const TTL_MS = 20_000;
+/** How old a copy a "recent" read accepts. */
+const RECENT_MS = 3_000;
 /** Settings key whose row records that the default departments were written. */
 const SEEDED_KEY = "defaults_seeded";
 
@@ -46,6 +48,13 @@ interface CacheEntry {
 /** Per-isolate memory, shared by all requests that land on the same isolate. */
 const l1 = new Map<string, CacheEntry>();
 const ensured = new Set<string>();
+
+/**
+ * `false`: the cached copy (up to 20 s old). `"recent"`: a copy at most 3 s old, for request paths
+ * that must see a change made a moment ago; concurrent callers share one read, so a client can't
+ * force one Sheets request per call. `true`: read the sheet now, for writes and uniqueness checks.
+ */
+export type Freshness = boolean | "recent";
 
 export interface Snapshot {
   users: Located<User>[];
@@ -83,17 +92,17 @@ export class Store {
     return (caches as unknown as { default?: Cache }).default ?? null;
   }
 
-  private async cacheGet(key: string): Promise<Grids | null> {
+  private async cacheGet(key: string, maxAge = TTL_MS): Promise<Grids | null> {
     const hit = l1.get(`${this.ns}:${key}`);
-    if (hit && Date.now() - hit.at < TTL_MS) return hit.grids;
+    if (hit && Date.now() - hit.at < maxAge) return hit.grids;
     const cache = this.sharedCache();
     if (!cache) return null;
     try {
       const res = await cache.match(this.cacheUrl(key));
       if (!res) return null;
       const entry = (await res.json()) as CacheEntry;
-      if (Date.now() - entry.at > TTL_MS) return null;
-      l1.set(`${this.ns}:${key}`, entry);
+      if (Date.now() - entry.at > maxAge) return null;
+      if (!hit || entry.at > hit.at) l1.set(`${this.ns}:${key}`, entry);
       return entry.grids;
     } catch {
       return null;
@@ -167,15 +176,16 @@ export class Store {
 
   // ---- reads -------------------------------------------------------------
 
-  private async grids(key: "core" | "activity", fresh = false): Promise<Grids> {
+  private async grids(key: "core" | "activity", fresh: Freshness = false): Promise<Grids> {
     await this.ensureSchema();
-    if (!fresh) {
-      const cached = await this.cacheGet(key);
+    const maxAge = fresh === "recent" ? RECENT_MS : TTL_MS;
+    if (fresh !== true) {
+      const cached = await this.cacheGet(key, maxAge);
       if (cached) return cached;
     }
     return withLock(`read:${this.ns}:${key}`, async () => {
-      if (!fresh) {
-        const again = await this.cacheGet(key);
+      if (fresh !== true) {
+        const again = await this.cacheGet(key, maxAge);
         if (again) return again;
       }
       const at = Date.now();
@@ -185,7 +195,7 @@ export class Store {
     });
   }
 
-  async snapshot(fresh = false): Promise<Snapshot> {
+  async snapshot(fresh: Freshness = false): Promise<Snapshot> {
     const g = await this.grids("core", fresh);
     const settingRows = decodeTable(SETTINGS, g[SETTINGS.name], "key");
     const setting = (k: string) => settingRows.find((s) => s.item.key === k)?.item.value;
