@@ -509,7 +509,7 @@ export function Chips<T extends string>({
   scroll?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} aria-invalid={invalid || undefined} className={cx("flex gap-2", scroll ? "rail -mx-4 px-4 sm:mx-0 sm:px-0" : "flex-wrap", className)}>
+    <div role="radiogroup" aria-label={label} aria-invalid={invalid || undefined} className={cx("flex gap-2", scroll ? "rail -mx-5 px-5 sm:mx-0 sm:px-0" : "flex-wrap", className)}>
       {options.map((o) => {
         const on = o.value === value;
         return (

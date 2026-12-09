@@ -1,14 +1,14 @@
 import { useLogout } from "../lib/hooks";
 import { useConfirm } from "./Confirm";
 
-/** Logging out asks first: it also clears the request drafts kept on this device. */
+/** Logging out asks first: it ends the account's sessions on every device and clears the drafts kept on this one. */
 export function useSignOut() {
   const logout = useLogout();
   const confirm = useConfirm();
   const signOut = async () => {
     const ok = await confirm({
       title: "Keluar dari akun?",
-      body: "Draf request yang belum dikirim di perangkat ini ikut terhapus.",
+      body: "Kamu keluar di semua perangkat yang memakai akun ini. Draf request yang belum dikirim di perangkat ini ikut terhapus.",
       confirmLabel: "Keluar",
       tone: "danger",
     });

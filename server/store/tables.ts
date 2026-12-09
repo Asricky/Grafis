@@ -33,6 +33,7 @@ export const USERS: TableDef<User> = {
     ["lastLoginAt", "last_login_at", "t"],
     ["updatedAt", "updated_at", "t"],
     ["version", "version", "n"],
+    ["sessionEpoch", "session_epoch", "n"],
   ],
 };
 
@@ -164,7 +165,7 @@ export const SETTINGS: TableDef<SettingRow> = {
 
 export const ALL_TABLES = [USERS, REQUESTS, ACTIVITY, DEPARTMENTS, PROGRAMS, SETTINGS, CREDENTIALS] as const;
 export const CORE_TABS = [USERS.name, REQUESTS.name, DEPARTMENTS.name, PROGRAMS.name, SETTINGS.name, CREDENTIALS.name];
-export const SCHEMA_VERSION = "3";
+export const SCHEMA_VERSION = "4";
 
 const JSON_DEFAULT: Record<string, unknown> = { slides: [], references: [], policyFlags: [], meta: {}, value: null };
 

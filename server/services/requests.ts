@@ -27,8 +27,9 @@ export function summarize(r: RequestItem, includeEmail: boolean): RequestItem {
   return { ...r, slides: [], briefText: "", caption: "", references: [], notes: "", requesterEmail: includeEmail ? r.requesterEmail : "" };
 }
 
+/** Admins see everything, everyone their own requests, approved PJ their division's too. */
 export function canView(r: RequestItem, me: User): boolean {
-  return me.role === "admin" || isOwner(r, me) || (!!me.department && r.department === me.department);
+  return me.role === "admin" || isOwner(r, me) || (me.status === "active" && !!me.department && r.department === me.department);
 }
 
 function activity(req: RequestItem, me: User, type: Activity["type"], extra: Partial<Activity> = {}): Activity {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Ban, Copy, KeyRound, Search, UserPlus, Users as UsersIcon } from "lucide-react";
+import { Ban, Copy, KeyRound, Search, UserCheck, UserPlus, Users as UsersIcon } from "lucide-react";
 import { ROLE_LABEL, TEAM_ROLE_LABEL, type Role, type TeamRole } from "../../../shared/constants";
 import { fieldErrors, inviteSchema } from "../../../shared/schemas";
 import type { User } from "../../../shared/types";
@@ -35,7 +35,7 @@ function PasswordReset({ user }: { user: ListedUser }) {
       title: "Atur ulang kata sandi?",
       body: (
         <>
-          Kata sandi lama <span className="font-semibold text-ink">{who}</span> berhenti berlaku. Kamu mendapat kata sandi sementara untuk diberikan ke orangnya.
+          Kata sandi lama <span className="font-semibold text-ink">{who}</span> berhenti berlaku dan akunnya keluar dari semua perangkat. Kamu mendapat kata sandi sementara untuk diberikan ke orangnya.
         </>
       ),
       confirmLabel: "Ya, atur ulang",
@@ -116,7 +116,7 @@ function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) 
     if (blocking || role !== user.role) {
       const ok = await confirm(
         blocking
-          ? { title: "Blokir akun ini?", body: <>{who} tidak bisa masuk atau mengirim request sampai blokirnya dibuka.</>, confirmLabel: "Ya, blokir akun", tone: "danger" }
+          ? { title: "Blokir akun ini?", body: <>{who} langsung keluar dari semua perangkat dan tidak bisa masuk atau mengirim request sampai blokirnya dibuka.</>, confirmLabel: "Ya, blokir akun", tone: "danger" }
           : role === "admin"
             ? { title: "Jadikan Admin DCM?", body: <>{who} bisa melihat dan mengubah semua request, pengguna, dan pengaturan.</>, confirmLabel: "Ya, jadikan admin", tone: "danger" }
             : { title: "Jadikan PJ?", body: <>{who} hanya bisa melihat request divisinya sendiri.</>, confirmLabel: "Ya, jadikan PJ" },
@@ -133,7 +133,8 @@ function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) 
         picDepartments: role === "admin" && teamRoles.includes("pic") ? picDepartments : [],
         department,
         phone,
-        status: blocked ? "blocked" : "active",
+        // Saving edits leaves a pending account pending; approving is its own button.
+        status: blocked ? "blocked" : user.status === "blocked" ? "active" : undefined,
       });
       toast("Pengguna diperbarui");
       onDone();
@@ -142,8 +143,37 @@ function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) 
     }
   };
 
+  const approve = async () => {
+    const ok = await confirm({
+      title: "Setujui akun ini?",
+      body: (
+        <>
+          <span className="font-semibold text-ink">{user.name || user.email}</span> bisa melihat request divisi {user.department || "yang dipilihnya"} dan jadwal semua divisi di kalender.
+        </>
+      ),
+      confirmLabel: "Ya, setujui",
+    });
+    if (!ok) return;
+    setError("");
+    try {
+      await update.mutateAsync({ id: user.id, version: user.version, status: "active" });
+      toast("Akun disetujui");
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Belum tersimpan.");
+    }
+  };
+
   return (
     <form onSubmit={save} className="space-y-5">
+      {user.status === "pending" && (
+        <Notice tone="amber" title="Akun baru, menunggu persetujuan">
+          <p>Sampai disetujui, akun ini hanya melihat request miliknya sendiri. Setujui kalau kamu kenal orangnya dan divisinya benar.</p>
+          <Button type="button" className="mt-3" icon={<UserCheck className="size-4" />} loading={update.isPending} onClick={() => void approve()}>
+            Setujui akun
+          </Button>
+        </Notice>
+      )}
       <TextField label="Nama" value={name} onChange={(e) => setName(e.target.value)} />
       <FieldShell id="role" label="Peran">
         <Segmented
@@ -248,7 +278,9 @@ function InviteForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-type RoleFilter = "all" | "admin" | "requester" | "blocked";
+type RoleFilter = "all" | "pending" | "admin" | "requester" | "blocked";
+
+const matches = (u: ListedUser, f: RoleFilter) => (f === "all" ? true : f === "pending" || f === "blocked" ? u.status === f : u.role === f);
 
 function UsersPage() {
   const users = useUsers();
@@ -259,13 +291,13 @@ function UsersPage() {
 
   const list = useMemo(() => {
     const terms = q.toLowerCase().trim();
-    return (users.data ?? []).filter((u) => {
-      if (filter === "blocked" ? u.status !== "blocked" : filter !== "all" && u.role !== filter) return false;
-      return !terms || `${u.name} ${u.email} ${u.department}`.toLowerCase().includes(terms);
-    });
+    return (users.data ?? [])
+      .filter((u) => matches(u, filter) && (!terms || `${u.name} ${u.email} ${u.department}`.toLowerCase().includes(terms)))
+      // Accounts waiting for approval come first.
+      .sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"));
   }, [users.data, q, filter]);
 
-  const count = (f: RoleFilter) => (users.data ?? []).filter((u) => (f === "all" ? true : f === "blocked" ? u.status === "blocked" : u.role === f)).length;
+  const count = (f: RoleFilter) => (users.data ?? []).filter((u) => matches(u, f)).length;
 
   return (
     <div>
@@ -280,10 +312,10 @@ function UsersPage() {
           </Button>
         }
       />
-      <Notice tone="cobalt" className="mb-4">
-        PJ mendaftar sendiri, dengan nama dan kata sandi atau dengan Google, lalu memilih divisinya. Untuk anggota tim, ubah perannya ke Admin DCM lalu atur tugasnya sebagai PIC, desainer, atau sosmed.
+      <Notice tone="cobalt" className="mb-5">
+        PJ mendaftar sendiri dengan nama dan kata sandi atau dengan Google. Akun baru hanya melihat request miliknya sampai kamu menyetujuinya di sini. Untuk anggota tim, ubah perannya ke Admin DCM lalu atur tugasnya sebagai PIC, desainer, atau sosmed.
       </Notice>
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
         <label className="flex h-12 w-full min-w-0 shrink-0 items-center gap-3 rounded-full bg-surface px-4 ring-1 ring-line transition-shadow duration-200 focus-within:ring-2 focus-within:ring-orbit sm:flex-1">
           <Search className="size-5 shrink-0 text-muted" aria-hidden />
           <span className="sr-only">Cari pengguna</span>
@@ -297,6 +329,7 @@ function UsersPage() {
         onChange={setFilter}
         options={[
           { value: "all", label: "Semua", count: count("all") },
+          { value: "pending", label: "Menunggu", count: count("pending") },
           { value: "admin", label: "Admin DCM", count: count("admin") },
           { value: "requester", label: "PJ", count: count("requester") },
           { value: "blocked", label: "Diblokir", count: count("blocked") },
@@ -317,7 +350,7 @@ function UsersPage() {
           </EmptyState>
         </Card>
       ) : (
-        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {list.map((u) => (
             <li key={u.id}>
               <button type="button" onClick={() => setEditing(u)} className="card press-card flex w-full items-center gap-3 p-4 text-left">
@@ -329,6 +362,7 @@ function UsersPage() {
                   </span>
                   <span className="block truncate text-meta text-muted">{u.email || (u.hasPassword ? "Masuk dengan nama dan kata sandi" : "Belum punya kata sandi")}</span>
                   <span className="mt-2 flex flex-wrap gap-1.5">
+                    {u.status === "pending" && <Pill tone="amber">Menunggu persetujuan</Pill>}
                     <Pill tone={u.role === "admin" ? "cobalt" : "slate"}>{ROLE_LABEL[u.role]}</Pill>
                     {u.teamRoles.map((r) => (
                       <Pill key={r} tone="teal">

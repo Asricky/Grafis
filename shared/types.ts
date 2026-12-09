@@ -6,7 +6,8 @@ export interface User {
   email: string;
   name: string;
   role: Role;
-  status: "active" | "blocked";
+  /** `pending`: signed up but not approved yet. Sees only their own requests until an admin approves. */
+  status: "active" | "pending" | "blocked";
   department: string;
   phone: string;
   avatarUrl: string;
@@ -16,6 +17,8 @@ export interface User {
   lastLoginAt: string;
   updatedAt: string;
   version: number;
+  /** Raised to end every session of this account: logout, password change, admin reset. */
+  sessionEpoch: number;
 }
 
 /** What other people may see about a user (no e-mail, no phone unless the user is DCM staff). */
@@ -160,6 +163,8 @@ export interface Bootstrap {
   today: string;
   /** Admins only: the address spreadsheets must be shared with. Empty without a service account. */
   serviceAccountEmail?: string;
+  /** Admins only: accounts waiting for approval in Pengguna. */
+  pendingUsers?: number;
 }
 
 export interface AppConfig {

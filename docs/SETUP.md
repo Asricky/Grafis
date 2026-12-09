@@ -198,15 +198,23 @@ Never set `DEV_LOGIN` in Cloudflare. Secret changes apply to the next deployment
 3. Open **Akun > Pengaturan dan aturan** and review the request rules, departments, and programs (proker).
 4. Open **Akun > Impor Content Matrix** and import the Content Matrix (Part 1, step 5).
 5. Ask the DCM team to sign in once. Then, on **Akun > Pengguna dan peran**, make them Admin and set their team roles (PIC, design, social media) and the departments each PIC handles. New requests from a department go to its PIC.
-6. Share the link with the other divisions. Each person signs in with Google and fills in name, department, and WhatsApp number before the first request.
+6. Share the link with the other divisions. Each person signs up with a name, a division and a password, or with Google. A new account can send and follow its own requests right away. It sees its division's requests and the other divisions' plans only after an admin approves it on **Akun > Pengguna dan peran**. Home tells admins how many accounts are waiting.
 
 To install the app on a phone: in Chrome on Android, open the menu and choose **Install app**. On an iPhone, open the site in Safari and choose **Share > Add to Home Screen**. The **Akun** page shows the same steps.
+
+## Security notes
+
+- Every deploy also stays online at its own address, such as `https://1a2b3c4d.dcmworkspace.pages.dev`, with the same secrets and the same spreadsheet. After a deploy that fixes a security issue, delete the older deployments in the Cloudflare dashboard (**Workers & Pages > dcmworkspace > Deployments**) or with `wrangler pages deployment delete <id> --project-name dcmworkspace`.
+- The app limits failed sign-ins, sign-ups and changes per account and per network, counted per Cloudflare data centre. Pages Functions can't use Cloudflare's rate-limit binding. For a hard limit, move the app to a custom domain on a Cloudflare zone and add a WAF rate-limiting rule for `/api/auth/*`. The free plan includes one rule.
+- Logging out, changing a password, an admin's password reset and a block all end every open session of that account.
+- Cloudflare's free plan allows 100,000 Function requests a day. Static pages don't count, only `/api`. Someone flooding the API can use that up and stop the app until the next day. A WAF rule on a custom domain stops that too.
 
 ## Troubleshooting
 
 | Message or symptom | Cause | Fix |
 |---|---|---|
 | "Database belum dikonfigurasi" | `SHEET_ID` or `GOOGLE_SERVICE_ACCOUNT` is missing | Store both secrets, then deploy again |
+| "Terlalu banyak percobaan" or "Terlalu banyak perubahan" | Too many failed sign-ins, sign-ups or changes in a short time | Wait 15 minutes (sign-in), an hour (sign-up) or 10 minutes (changes) |
 | "Google Sheets API belum diaktifkan" | The API is off in the project that owns the key | Do Part 1, step 2, and wait a few minutes |
 | "Service account belum punya akses" | The spreadsheet isn't shared with the service account | Share it as Editor (database) or Viewer (import) |
 | "Spreadsheet tidak ditemukan" | `SHEET_ID` points to the wrong spreadsheet | Copy the link again and store it |

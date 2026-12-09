@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { getCookie } from "hono/cookie";
 import { APP_NAME, DEFAULT_ORG, FORMAT_BY_CODE } from "../shared/constants";
 import { addMonths, isDate, monthStart, todayWIB } from "../shared/dates";
@@ -22,14 +23,15 @@ import {
 } from "../shared/schemas";
 import { normalizePhone, spreadsheetIdFrom } from "../shared/links";
 import { isImportTab } from "../shared/importer";
-import type { ActivityFeedItem, AppConfig, Bootstrap, CalendarItem, Department, Program, User } from "../shared/types";
+import type { ActivityFeedItem, AppConfig, AppSettings, Bootstrap, CalendarItem, Department, Program, User } from "../shared/types";
 import { availableActions, canEdit, isOwner } from "../shared/workflow";
 import { adminEmails, devLoginEnabled, isLocalhost, sheetsConfigured, type Env } from "./env";
 import { verifyGoogleIdToken } from "./google/idToken";
 import { parseServiceAccount, serviceAccountEmail } from "./google/serviceAccount";
 import { SheetsApi } from "./google/sheetsApi";
 import { addComment, canView, createRequest, importRows, patchRequest, runAction, summarize, toPublicUser } from "./services/requests";
-import { clearAttempts, hashPassword, nameKey, recordAttempt, temporaryPassword, throttled, verifyPassword } from "./password";
+import { limiter } from "./limits";
+import { hashPassword, nameKey, temporaryPassword, verifyPassword } from "./password";
 import { COOKIE, clearCookieHeader, cookieHeader, createSession, needsRefresh, readSession, sessionSecret } from "./session";
 import { getStore } from "./store";
 import type { Snapshot, Store } from "./store/store";
@@ -57,19 +59,37 @@ function allowedOrigins(c: C): Set<string> {
   return set;
 }
 
+// Headers for every API response, errors included.
 app.use("*", async (c, next) => {
-  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
-    const origin = c.req.header("origin");
-    if (origin && !allowedOrigins(c).has(origin)) throw new HttpError(403, "Permintaan dari situs lain ditolak.");
-    if (!origin) {
-      const site = c.req.header("sec-fetch-site");
-      if (site && site !== "same-origin" && site !== "none") throw new HttpError(403, "Permintaan dari situs lain ditolak.");
-    }
-    if (!(c.req.header("content-type") ?? "").includes("application/json")) throw new HttpError(415, "Kirim data sebagai JSON.");
-  }
   await next();
   c.res.headers.set("cache-control", "no-store");
   c.res.headers.set("x-content-type-options", "nosniff");
+  c.res.headers.set("x-frame-options", "DENY");
+  c.res.headers.set("referrer-policy", "no-referrer");
+  // Other sites can't pull API responses into their pages, even with no-cors requests.
+  c.res.headers.set("cross-origin-resource-policy", "same-origin");
+});
+
+const tooLarge = (): Response => {
+  throw new HttpError(413, "Data yang dikirim terlalu besar.");
+};
+/** Forms stay far below 256 KB; only an admin's import sends more. Refused before parsing, so a huge body costs no CPU. */
+const formBody = bodyLimit({ maxSize: 256 * 1024, onError: tooLarge });
+const importBody = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
+
+app.use("*", async (c, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
+  const origin = c.req.header("origin");
+  if (origin && !allowedOrigins(c).has(origin)) throw new HttpError(403, "Permintaan dari situs lain ditolak.");
+  if (!origin) {
+    const site = c.req.header("sec-fetch-site");
+    if (site && site !== "same-origin" && site !== "none") throw new HttpError(403, "Permintaan dari situs lain ditolak.");
+  }
+  // The media type itself, not a substring: "text/plain;x=application/json" is a simple request a
+  // no-cors fetch from any site may send.
+  const type = (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+  if (type !== "application/json") throw new HttpError(415, "Kirim data sebagai JSON.");
+  return (c.req.path.startsWith("/api/import/") ? importBody : formBody)(c, next);
 });
 
 app.onError((err, c) => {
@@ -81,6 +101,18 @@ app.onError((err, c) => {
 });
 
 app.notFound((c) => c.json({ error: "Endpoint tidak ditemukan." }, 404));
+
+/** A JSON object body, for routes that check their fields themselves. */
+async function jsonObject(c: C): Promise<Record<string, unknown>> {
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    throw new HttpError(400, "Body JSON tidak valid.");
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, "Body JSON tidak valid.");
+  return raw as Record<string, unknown>;
+}
 
 async function body<S extends z.ZodType>(c: C, schema: S): Promise<z.infer<S>> {
   let raw: unknown;
@@ -102,8 +134,13 @@ function secure(c: C) {
 }
 
 async function startSession(c: C, user: User) {
-  const token = await createSession(sessionSecret(c.env.SESSION_SECRET), user.id);
+  const token = await createSession(sessionSecret(c.env.SESSION_SECRET), user.id, user.sessionEpoch || 0);
   c.header("set-cookie", cookieHeader(token, secure(c)), { append: true });
+}
+
+/** Ends every session of an account by raising its epoch. Returns the saved row. */
+function endSessions(store: Store, id: string): Promise<User> {
+  return store.updateUser(id, null, (cur) => ({ next: { ...cur, sessionEpoch: (cur.sessionEpoch || 0) + 1 } }));
 }
 
 async function currentUser(c: C): Promise<User | null> {
@@ -111,19 +148,41 @@ async function currentUser(c: C): Promise<User | null> {
   const session = await readSession(secret, getCookie(c, COOKIE));
   if (!session) return null;
   const store = await getStore(c.env, c.req.url);
-  let me = (await store.snapshot()).users.find((u) => u.item.id === session.uid)?.item;
-  if (!me) me = (await store.snapshot(true)).users.find((u) => u.item.id === session.uid)?.item;
+  const find = (snap: Snapshot) => snap.users.find((u) => u.item.id === session.uid)?.item;
+  const epoch = session.ep ?? 0;
+  let me = find(await store.snapshot());
+  // A miss, or a cookie newer than this copy of the row (a password changed a moment ago on
+  // another isolate): look again before deciding.
+  if (!me || epoch > (me.sessionEpoch || 0)) me = find(await store.snapshot("recent"));
   if (!me) return null;
   if (me.status === "blocked") throw new HttpError(403, "Akun kamu diblokir admin DCM.", { code: "blocked" });
+  // Issued before a logout, a password change or an admin reset: no longer valid.
+  if (epoch !== (me.sessionEpoch || 0)) return null;
   if (adminEmails(c.env).includes(me.email) && me.role !== "admin") me = { ...me, role: "admin" };
   if (needsRefresh(session)) await startSession(c, me);
   c.set("store", store);
   return me;
 }
 
+const MINUTE = 60_000;
+
+function limits(c: C) {
+  return limiter(isLocalhost(c.req.url) ? null : new URL(c.req.url).origin);
+}
+
+async function guard(c: C, key: string, max: number, windowMs: number, message: string) {
+  const lim = limits(c);
+  if (await lim.over(key, max)) throw new HttpError(429, message, { code: "rate_limited" });
+  await lim.hit(key, windowMs);
+}
+
 const auth = async (c: C, next: () => Promise<void>) => {
   const me = await currentUser(c);
   if (!me) throw new HttpError(401, "Silakan masuk dulu.", { code: "unauthenticated" });
+  // Every change is a Google Sheets write, and the sheet takes 60 a minute for everyone together.
+  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    await guard(c, `write|${me.id}`, me.role === "admin" ? 300 : 60, 10 * MINUTE, "Terlalu banyak perubahan dalam waktu singkat. Tunggu beberapa menit, lalu coba lagi.");
+  }
   c.set("me", me);
   await next();
 };
@@ -146,7 +205,21 @@ function needsProfile(u: User): boolean {
 async function hasPassword(store: Store, id: string, snap?: Snapshot): Promise<boolean> {
   const has = (s: Snapshot) => s.credentials.some((cr) => cr.item.id === id);
   if (has(snap ?? (await store.snapshot()))) return true;
-  return has(await store.snapshot(true));
+  return has(await store.snapshot("recent"));
+}
+
+const NAME_TAKEN = "Nama ini sudah dipakai akun lain. Tambahkan nama belakang atau inisial.";
+
+/** Names are the sign-in id and show on requests and comments, so no two accounts share one. */
+function nameTaken(snap: Snapshot, name: string, exceptId = ""): boolean {
+  const key = nameKey(name);
+  return snap.users.some((u) => u.item.id !== exceptId && nameKey(u.item.name) === key);
+}
+
+/** What the settings look like to this person: the import sheet is for admins, the WhatsApp group for approved accounts. */
+function visibleSettings(settings: AppSettings, me: User): AppSettings {
+  if (me.role === "admin") return settings;
+  return { ...settings, org: { ...settings.org, sheetUrl: "", waGroupUrl: me.status === "active" ? settings.org.waGroupUrl : "" } };
 }
 
 function clientIp(c: C): string {
@@ -184,14 +257,19 @@ app.get("/health", async (c) => {
   return c.json({ ok: true, store: store.kind });
 });
 
-async function loginUser(c: C, identity: { email: string; name: string; picture: string }, roleHint?: User["role"]) {
+/**
+ * @param opts.approved New accounts start `pending` (own requests only) unless this is set: admins
+ * from ADMIN_EMAILS, and the local test login.
+ */
+async function loginUser(c: C, identity: { email: string; name: string; picture: string }, opts: { role?: User["role"]; approved?: boolean } = {}) {
   const store = await getStore(c.env, c.req.url);
   const isBootstrapAdmin = adminEmails(c.env).includes(identity.email);
   const user = await store.findOrCreateUser(identity.email, () => ({
     email: identity.email,
     name: identity.name,
-    role: isBootstrapAdmin || roleHint === "admin" ? "admin" : "requester",
-    status: "active",
+    role: isBootstrapAdmin || opts.role === "admin" ? "admin" : "requester",
+    status: isBootstrapAdmin || opts.approved ? "active" : "pending",
+    sessionEpoch: 0,
     department: "",
     phone: "",
     avatarUrl: identity.picture,
@@ -209,6 +287,7 @@ async function loginUser(c: C, identity: { email: string; name: string; picture:
       next: {
         ...cur,
         role: promote ? "admin" : cur.role,
+        status: promote && cur.status === "pending" ? "active" : cur.status,
         name: cur.name || identity.name,
         avatarUrl: identity.picture || cur.avatarUrl,
         lastLoginAt: nowIso(),
@@ -222,37 +301,42 @@ async function loginUser(c: C, identity: { email: string; name: string; picture:
 app.post("/auth/google", async (c) => {
   const clientId = c.env.GOOGLE_CLIENT_ID;
   if (!clientId) throw new HttpError(503, "Login Google belum dikonfigurasi (GOOGLE_CLIENT_ID).");
-  const { credential } = await c.req.json<{ credential?: string }>();
+  const { credential } = await jsonObject(c);
   if (!credential || typeof credential !== "string" || credential.length > 4096) throw new HttpError(400, "Token Google kosong.");
+  // Generous, since a whole office shares one address, but a script can't create accounts at will.
+  await guard(c, `google|${clientIp(c)}`, 60, 15 * MINUTE, "Terlalu banyak percobaan masuk dari jaringan ini. Coba lagi dalam 15 menit.");
   const identity = await verifyGoogleIdToken(credential, clientId);
   return loginUser(c, identity);
 });
 
 app.post("/auth/dev", async (c) => {
   if (!devLoginEnabled(c.env, c.req.url)) throw new HttpError(404, "Endpoint tidak ditemukan.");
-  const { email, name, role } = await c.req.json<{ email?: string; name?: string; role?: string }>();
+  const { email, name, role } = await jsonObject(c);
   const clean = String(email ?? "").trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) throw new HttpError(400, "E-mail tidak valid.");
-  return loginUser(c, { email: clean, name: String(name ?? "").trim().slice(0, 80), picture: "" }, role === "admin" ? "admin" : "requester");
+  return loginUser(c, { email: clean, name: String(name ?? "").trim().slice(0, 80), picture: "" }, { role: role === "admin" ? "admin" : "requester", approved: true });
 });
 
 // Name and password. Sign-up asks for the division too and makes a PJ; admins promote in Pengguna.
 
 app.post("/auth/signup", async (c) => {
   const input = await body(c, signUpSchema);
-  const ipKey = `signup|${clientIp(c)}`;
-  if (throttled(ipKey, 10)) throw new HttpError(429, "Terlalu banyak akun baru dari jaringan ini. Coba lagi nanti.");
+  // Every attempt counts, taken names included, so sign-up can't be used to list who has an account.
+  await guard(c, `signup|${clientIp(c)}`, 20, 60 * MINUTE, "Terlalu banyak pendaftaran dari jaringan ini. Coba lagi dalam satu jam.");
   const store = await getStore(c.env, c.req.url);
   const snap = await store.snapshot();
   const dept = snap.departments.find((d) => d.active && d.name.toLowerCase() === input.department.toLowerCase());
   if (!dept) throw new HttpError(400, "Pilih divisi dari daftar.", { fields: { department: "Pilih divisi dari daftar." } });
-  const key = nameKey(input.name);
+  // Checked here on the cached copy to skip the costly hash, and again under the lock below.
+  if (nameTaken(snap, input.name)) throw new HttpError(409, NAME_TAKEN, { fields: { name: NAME_TAKEN } });
   const user = await store.createAccount(
     {
       email: "",
       name: input.name.replace(/\s+/g, " "),
       role: "requester",
-      status: "active",
+      // Approved by an admin in Pengguna before they see their division's requests.
+      status: "pending",
+      sessionEpoch: 0,
       department: dept.name,
       phone: "",
       avatarUrl: "",
@@ -261,9 +345,8 @@ app.post("/auth/signup", async (c) => {
       lastLoginAt: nowIso(),
     },
     await hashPassword(input.password),
-    (fresh) => fresh.users.some((u) => nameKey(u.item.name) === key),
+    (fresh) => nameTaken(fresh, input.name),
   );
-  recordAttempt(ipKey);
   await startSession(c, user);
   return c.json({ me: user, needsProfile: needsProfile(user) }, 201);
 });
@@ -271,14 +354,23 @@ app.post("/auth/signup", async (c) => {
 app.post("/auth/password", async (c) => {
   const input = await body(c, signInSchema);
   const key = nameKey(input.name);
-  const attemptKey = `signin|${key}|${clientIp(c)}`;
-  if (throttled(attemptKey, 6)) throw new HttpError(429, "Terlalu banyak percobaan. Coba lagi dalam 15 menit.");
+  const ip = clientIp(c);
+  const lim = limits(c);
+  const WINDOW = 15 * MINUTE;
+  // Failures count three ways: this name from this address, this address across names (spraying
+  // one password over many names), and this name across addresses (a botnet on one account).
+  const pairKey = `signin|${key}|${ip}`;
+  const ipKey = `signin-ip|${ip}`;
+  const nameLimitKey = `signin-name|${key}`;
+  if ((await lim.over(pairKey, 6)) || (await lim.over(ipKey, 30))) throw new HttpError(429, "Terlalu banyak percobaan. Coba lagi dalam 15 menit.", { code: "rate_limited" });
+  if (await lim.over(nameLimitKey, 20)) throw new HttpError(429, "Terlalu banyak percobaan masuk ke akun ini. Coba lagi dalam 15 menit.", { code: "rate_limited" });
   const store = await getStore(c.env, c.req.url);
   let snap = await store.snapshot();
   let candidates = snap.users.filter((u) => nameKey(u.item.name) === key);
-  // A brand-new account may not be in this data centre's cache yet.
+  // A brand-new account may not be in this data centre's cache yet. A recent read, not a forced
+  // one: made-up names must not cost a Sheets request each.
   if (!candidates.some((u) => snap.credentials.some((cr) => cr.item.id === u.item.id))) {
-    snap = await store.snapshot(true);
+    snap = await store.snapshot("recent");
     candidates = snap.users.filter((u) => nameKey(u.item.name) === key);
   }
   let user: User | null = null;
@@ -291,10 +383,10 @@ app.post("/auth/password", async (c) => {
   }
   if (!user) {
     if (!candidates.length) await verifyPassword(input.password, undefined);
-    recordAttempt(attemptKey);
+    await Promise.all([lim.hit(pairKey, WINDOW), lim.hit(ipKey, WINDOW), lim.hit(nameLimitKey, WINDOW)]);
     throw new HttpError(401, "Nama atau kata sandi salah.", { code: "bad_credentials" });
   }
-  clearAttempts(attemptKey);
+  await Promise.all([lim.clear(pairKey), lim.clear(nameLimitKey)]);
   if (user.status === "blocked") throw new HttpError(403, "Akun kamu diblokir admin DCM.", { code: "blocked" });
   let saved = user;
   if (Date.now() - Date.parse(user.lastLoginAt || "1970-01-01") > 3_600_000) {
@@ -305,7 +397,20 @@ app.post("/auth/password", async (c) => {
   return c.json({ me: saved, needsProfile: needsProfile(saved) });
 });
 
-app.post("/auth/logout", (c) => {
+app.post("/auth/logout", async (c) => {
+  // Ends every session of the account, so a copy of this cookie stops working too. Only a cookie
+  // that is still current can do that, so one cookie can't be replayed to keep raising the epoch.
+  try {
+    const session = await readSession(sessionSecret(c.env.SESSION_SECRET), getCookie(c, COOKIE));
+    if (session) {
+      const store = await getStore(c.env, c.req.url);
+      const user = (await store.snapshot()).users.find((u) => u.item.id === session.uid)?.item;
+      if (user && (session.ep ?? 0) === (user.sessionEpoch || 0)) await endSessions(store, user.id);
+    }
+  } catch (err) {
+    // The cookie is cleared below either way.
+    console.error(err);
+  }
   c.header("set-cookie", clearCookieHeader(secure(c)), { append: true });
   return c.json({ ok: true });
 });
@@ -341,10 +446,11 @@ app.get("/bootstrap", async (c) => {
       .map((u) => u.item)
       .filter((u) => u.role === "admin" && u.status === "active")
       .map((u) => toPublicUser(u, true)),
-    settings: snap.settings,
+    settings: visibleSettings(snap.settings, me),
     store: c.get("store").kind,
     today: todayWIB(),
     serviceAccountEmail: me.role === "admin" ? serviceAccountEmail(c.env.GOOGLE_SERVICE_ACCOUNT) : undefined,
+    pendingUsers: me.role === "admin" ? snap.users.filter((u) => u.item.status === "pending").length : undefined,
   };
   return c.json(data);
 });
@@ -354,12 +460,30 @@ app.patch("/me", async (c) => {
   const input = await body(c, profileSchema);
   const store = c.get("store");
   const snap = await store.snapshot();
-  const dept = snap.departments.find((d) => d.name.toLowerCase() === input.department.toLowerCase());
-  if (me.role !== "admin" && !dept) throw new HttpError(400, "Pilih divisi dari daftar.", { fields: { department: "Pilih divisi dari daftar." } });
+  let department = input.department;
+  if (me.role === "admin") {
+    department = snap.departments.find((d) => d.name.toLowerCase() === input.department.toLowerCase())?.name ?? input.department;
+  } else if (input.department.toLowerCase() !== me.department.toLowerCase()) {
+    // A division decides whose requests a PJ can read, so a PJ picks it once and admins change it after.
+    if (me.department) {
+      const msg = "Divisi hanya bisa diganti admin DCM. Minta admin mengubahnya di Pengguna.";
+      throw new HttpError(403, msg, { fields: { department: msg } });
+    }
+    const dept = snap.departments.find((d) => d.active && d.name.toLowerCase() === input.department.toLowerCase());
+    if (!dept) throw new HttpError(400, "Pilih divisi dari daftar.", { fields: { department: "Pilih divisi dari daftar." } });
+    department = dept.name;
+  } else {
+    department = me.department;
+  }
   const phone = input.phone ? normalizePhone(input.phone) : "";
-  const saved = await store.updateUser(me.id, null, (cur) => ({
-    next: { ...cur, name: input.name, department: dept?.name ?? input.department, phone: phone ?? "" },
-  }));
+  const saved = await store.updateUser(me.id, null, (cur, ctx) => {
+    // Checked when the name changes and while the profile is being completed (a Google name may
+    // match someone else's), so accounts that already share a name aren't forced to rename.
+    if ((nameKey(input.name) !== nameKey(cur.name) || needsProfile(cur)) && nameTaken(ctx.snapshot, input.name, cur.id)) {
+      throw new HttpError(409, NAME_TAKEN, { fields: { name: NAME_TAKEN } });
+    }
+    return { next: { ...cur, name: input.name, department, phone: phone ?? "" } };
+  });
   return c.json({ me: saved, needsProfile: needsProfile(saved) });
 });
 
@@ -368,19 +492,22 @@ app.post("/me/password", async (c) => {
   const me = c.get("me");
   const input = await body(c, passwordChangeSchema);
   const store = c.get("store");
-  const snap = await store.snapshot(true);
+  const snap = await store.snapshot("recent");
   const cred = snap.credentials.find((cr) => cr.item.id === me.id);
   // A stolen session must not be able to guess the old password at will.
-  const key = `change:${me.id}`;
+  const key = `change|${me.id}`;
+  const lim = limits(c);
   if (cred) {
-    if (throttled(key, 6)) throw new HttpError(429, "Terlalu banyak percobaan. Coba lagi 15 menit lagi.");
+    if (await lim.over(key, 6)) throw new HttpError(429, "Terlalu banyak percobaan. Coba lagi 15 menit lagi.", { code: "rate_limited" });
     if (!(await verifyPassword(input.current ?? "", cred.item.hash))) {
-      recordAttempt(key);
+      await lim.hit(key, 15 * MINUTE);
       throw new HttpError(400, "Kata sandi lama salah.", { fields: { current: "Kata sandi lama salah." } });
     }
-    clearAttempts(key);
+    await lim.clear(key);
   }
   await store.setPassword(me.id, await hashPassword(input.next));
+  // Every other device signs out; this one gets a new cookie and stays in.
+  await startSession(c, await endSessions(store, me.id));
   return c.json({ ok: true });
 });
 
@@ -398,7 +525,8 @@ app.get("/requests", async (c) => {
   if (scope === "mine") items = items.filter((r) => isOwner(r, me));
   else if (scope === "department") {
     if (!me.department) return c.json({ items: [] });
-    items = items.filter((r) => r.department === me.department);
+    // A pending account gets only its own requests back.
+    items = items.filter((r) => r.department === me.department && canView(r, me));
   } else if (me.role !== "admin") throw new HttpError(403, "Khusus admin DCM.");
   items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return c.json({ items: items.map((r) => summarize(r, me.role === "admin" || isOwner(r, me))) });
@@ -458,6 +586,8 @@ app.get("/calendar", async (c) => {
     .map((r) => r.item)
     .filter((r) => r.publishDate && r.status !== "cancelled" && r.status !== "rejected")
     .filter((r) => r.publishDate <= to && (r.publishEnd || r.publishDate) >= from)
+    // Other divisions' plans are for approved accounts.
+    .filter((r) => me.role === "admin" || me.status === "active" || isOwner(r, me))
     .map((r) => ({
       id: r.id,
       code: r.code,
@@ -509,6 +639,7 @@ app.post("/users", async (c) => {
     teamRoles: input.role === "admin" ? input.teamRoles : [],
     picDepartments: input.role === "admin" ? input.picDepartments : [],
     lastLoginAt: "",
+    sessionEpoch: 0,
   });
   return c.json({ item: user }, 201);
 });
@@ -529,14 +660,21 @@ app.patch("/users/:id", async (c) => {
     if (input.role === "requester" && adminEmails(c.env).includes(cur.email)) {
       throw new HttpError(400, "E-mail ini terdaftar di ADMIN_EMAILS. Hapus dulu dari pengaturan Cloudflare.");
     }
+    if (input.name !== undefined && nameKey(input.name) !== nameKey(cur.name) && nameTaken(snapshot, input.name, cur.id)) {
+      throw new HttpError(409, NAME_TAKEN, { fields: { name: NAME_TAKEN } });
+    }
     const phone = input.phone === undefined ? cur.phone : input.phone ? (normalizePhone(input.phone) ?? cur.phone) : "";
     const role = input.role ?? cur.role;
+    // Making someone an admin approves them too.
+    const status = input.status ?? (role === "admin" && cur.status === "pending" ? "active" : cur.status);
     return {
       next: {
         ...cur,
         name: input.name ?? cur.name,
         role,
-        status: input.status ?? cur.status,
+        status,
+        // A block also ends the sessions that are open now, so unblocking later doesn't revive them.
+        sessionEpoch: status === "blocked" && cur.status !== "blocked" ? (cur.sessionEpoch || 0) + 1 : cur.sessionEpoch || 0,
         department: input.department ?? cur.department,
         phone,
         teamRoles: role === "admin" ? (input.teamRoles ?? cur.teamRoles) : [],
@@ -555,6 +693,8 @@ app.post("/users/:id/password", async (c) => {
   if (!snap.users.some((u) => u.item.id === id)) throw new HttpError(404, "Akun tidak ditemukan.");
   const password = temporaryPassword();
   await store.setPassword(id, await hashPassword(password));
+  // Someone who forgot a password may have lost a device too: every open session ends.
+  await endSessions(store, id);
   return c.json({ password });
 });
 
@@ -562,11 +702,11 @@ app.post("/users/:id/password", async (c) => {
 
 app.put("/settings", async (c) => {
   const me = c.get("me");
-  const raw = await c.req.json<{ policy?: unknown; org?: unknown }>();
+  const raw = await jsonObject(c);
   const store = c.get("store");
   if (raw.policy !== undefined) await store.saveSetting("policy", normalizePolicy(raw.policy), me.email);
   if (raw.org !== undefined) {
-    const parsed = orgSchema.safeParse({ ...DEFAULT_ORG, ...(raw.org as object) });
+    const parsed = orgSchema.safeParse({ ...DEFAULT_ORG, ...(raw.org && typeof raw.org === "object" ? raw.org : {}) });
     if (!parsed.success) throw new HttpError(400, "Periksa data organisasi.", { fields: fieldErrors(parsed.error) });
     await store.saveSetting("org", parsed.data, me.email);
   }
@@ -610,7 +750,7 @@ app.put("/programs", async (c) => {
 // ---- admin: import ----------------------------------------------------------
 
 app.post("/import/sheet", async (c) => {
-  const { url } = await c.req.json<{ url?: string }>();
+  const { url } = await jsonObject(c);
   const id = spreadsheetIdFrom(String(url ?? ""));
   if (!id) throw new HttpError(400, "Tempel link Google Sheets yang valid.");
   if (!c.env.GOOGLE_SERVICE_ACCOUNT) throw new HttpError(503, "Impor dari Google Sheets butuh service account. Pakai upload .xlsx dulu.");

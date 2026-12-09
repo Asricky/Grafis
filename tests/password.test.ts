@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clearAttempts, hashPassword, nameKey, recordAttempt, temporaryPassword, throttled, verifyPassword } from "../server/password";
+import { limiter } from "../server/limits";
+import { hashPassword, nameKey, temporaryPassword, verifyPassword } from "../server/password";
 
 describe("password hashing", () => {
   it("verifies the right password and nothing else", async () => {
@@ -32,13 +33,20 @@ describe("names", () => {
   });
 });
 
-describe("throttle", () => {
-  it("blocks after the limit and clears on success", () => {
-    const key = "test:throttle";
-    for (let i = 0; i < 3; i++) recordAttempt(key);
-    expect(throttled(key, 3)).toBe(true);
-    expect(throttled(key, 4)).toBe(false);
-    clearAttempts(key);
-    expect(throttled(key, 1)).toBe(false);
+describe("limiter", () => {
+  it("blocks after the limit and clears on success", async () => {
+    const lim = limiter(null);
+    const key = "test:limit";
+    for (let i = 0; i < 3; i++) await lim.hit(key, 60_000);
+    expect(await lim.over(key, 3)).toBe(true);
+    expect(await lim.over(key, 4)).toBe(false);
+    await lim.clear(key);
+    expect(await lim.over(key, 1)).toBe(false);
+  });
+
+  it("forgets a count once its window has passed", async () => {
+    const lim = limiter(null);
+    await lim.hit("test:short", -1);
+    expect(await lim.over("test:short", 1)).toBe(false);
   });
 });

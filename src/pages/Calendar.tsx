@@ -102,7 +102,7 @@ export default function CalendarPage() {
     <div>
       <TopBar title="Kalender" subtitle="Jadwal tayang semua divisi" />
 
-      <div className="mb-4">
+      <div className="mb-5">
         <Chips label="Divisi" scroll value={dept} onChange={setDept} options={deptOptions} />
       </div>
 
@@ -215,7 +215,7 @@ export default function CalendarPage() {
                 </EmptyState>
               </Card>
             ) : (
-              <ul key={selected} className="space-y-3 animate-fade-in">
+              <ul key={selected} className="space-y-4 animate-fade-in">
                 {dayItems.map((i) => (
                   <li key={i.id}>
                     <DayRow item={i} />

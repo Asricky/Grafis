@@ -46,13 +46,16 @@ export class SheetsApi {
     if (reason === "SERVICE_DISABLED" || /has not been used|is disabled/i.test(message)) {
       return new HttpError(503, "Google Sheets API belum diaktifkan di project Google Cloud.", { reason });
     }
+    // These messages can reach anyone (the public /health), so they name no account and no sheet.
+    // Admins see the service account's address on the Impor page; the full detail goes to the log.
     if (res.status === 403) {
-      return new HttpError(503, `Service account belum punya akses. Bagikan spreadsheet ke ${this.sa.client_email}.`, { reason });
+      return new HttpError(503, "Service account belum punya akses ke spreadsheet. Bagikan spreadsheet ke e-mail service account di halaman Impor.", { reason });
     }
     if (res.status === 404) {
       return new HttpError(503, "Spreadsheet tidak ditemukan. Periksa ID spreadsheet.", { reason });
     }
-    return new HttpError(502, `Google Sheets error ${res.status}: ${message.slice(0, 200)}`, { reason });
+    console.error(`Google Sheets ${res.status} ${reason}: ${message.slice(0, 300)}`);
+    return new HttpError(502, `Google Sheets menolak permintaan (kode ${res.status}). Coba lagi sebentar lagi.`, { reason });
   }
 
   async meta(spreadsheetId: string, fields: string): Promise<unknown> {

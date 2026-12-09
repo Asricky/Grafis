@@ -93,7 +93,7 @@ function Header({ req }: { req: RequestItem }) {
 
 function NextStep({ text, className }: { text: string; className?: string }) {
   return (
-    <div className={cx("rounded-tile bg-ice px-4 py-3.5", className)}>
+    <div className={cx("rounded-tile bg-ice p-4", className)}>
       <p className="text-sm font-semibold text-ink">Langkah berikutnya</p>
       <p className="mt-0.5 text-sm text-ink-soft">{text}</p>
     </div>
@@ -294,7 +294,7 @@ function TeamCard({
 function DetailSkeleton() {
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8" aria-busy aria-label="Memuat request">
-      <div className="min-w-0 space-y-4">
+      <div className="min-w-0 space-y-5">
         <div className="card flex flex-col items-center px-5 pt-6 pb-5">
           <Skeleton className="size-16 rounded-tile" />
           <Skeleton className="mt-4 h-5 w-3/4" />
@@ -463,7 +463,7 @@ export default function RequestDetail() {
       {header(canEdit)}
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8">
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-5">
           <Header req={req} />
           <InfoRow items={figures} />
 
@@ -480,7 +480,7 @@ export default function RequestDetail() {
             id="req-panel"
             role="tabpanel"
             aria-labelledby={`req-tab-${tab}`}
-            className={cx("touch-pan-y space-y-4", enterFrom)}
+            className={cx("touch-pan-y space-y-5", enterFrom)}
             {...swipe}
           >
             {tab === "ringkasan" && (

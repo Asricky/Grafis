@@ -56,33 +56,3 @@ export function temporaryPassword(length = 10): string {
 export function nameKey(name: string): string {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
-
-// ---------------------------------------------------------------------------
-// Throttle. Per isolate, so it slows guessing down without promising a hard limit.
-
-const failures = new Map<string, { count: number; until: number }>();
-const WINDOW_MS = 15 * 60_000;
-
-export function throttled(key: string, max: number): boolean {
-  const hit = failures.get(key);
-  if (!hit) return false;
-  if (Date.now() > hit.until) {
-    failures.delete(key);
-    return false;
-  }
-  return hit.count >= max;
-}
-
-export function recordAttempt(key: string): void {
-  const hit = failures.get(key);
-  if (!hit || Date.now() > hit.until) failures.set(key, { count: 1, until: Date.now() + WINDOW_MS });
-  else hit.count++;
-  if (failures.size > 5000) {
-    const now = Date.now();
-    for (const [k, v] of failures) if (now > v.until) failures.delete(k);
-  }
-}
-
-export function clearAttempts(key: string): void {
-  failures.delete(key);
-}

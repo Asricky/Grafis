@@ -49,9 +49,9 @@ export default function EditRequest() {
     return (
       <div>
         <PageHeader back={`/requests/${id}`} title="Ubah request" />
-        <div className="mx-auto max-w-3xl space-y-4" aria-busy aria-label="Memuat request">
+        <div className="mx-auto max-w-3xl space-y-5" aria-busy aria-label="Memuat request">
           <Skeleton className="h-6 w-40" />
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Skeleton className="h-[92px] rounded-card" />
             <Skeleton className="h-[92px] rounded-card" />
           </div>

@@ -1,5 +1,7 @@
 // Stateless session cookie: base64url(payload).HMAC-SHA256. The user row is re-read on every request,
-// so role changes and blocks take effect within the snapshot cache window.
+// so role changes and blocks take effect within the snapshot cache window. Each cookie carries the
+// account's session epoch; raising the epoch (logout, password change, admin reset) ends every
+// cookie issued before it, including a copy someone took from the browser.
 
 import { HttpError, b64urlDecode, b64urlEncode, fromUtf8, hmacSign, hmacVerify } from "./util";
 
@@ -11,6 +13,8 @@ export interface SessionPayload {
   uid: string;
   iat: number;
   exp: number;
+  /** The account's session epoch when the cookie was issued. Missing on cookies from before epochs: 0. */
+  ep?: number;
 }
 
 export function sessionSecret(secret: string | undefined): string {
@@ -20,9 +24,9 @@ export function sessionSecret(secret: string | undefined): string {
   return secret;
 }
 
-export async function createSession(secret: string, uid: string): Promise<string> {
+export async function createSession(secret: string, uid: string, ep = 0): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const payload = b64urlEncode(JSON.stringify({ uid, iat: now, exp: now + MAX_AGE } satisfies SessionPayload));
+  const payload = b64urlEncode(JSON.stringify({ uid, iat: now, exp: now + MAX_AGE, ep } satisfies SessionPayload));
   return `${payload}.${await hmacSign(secret, payload)}`;
 }
 
@@ -33,7 +37,8 @@ export async function readSession(secret: string, value: string | undefined): Pr
   if (!(await hmacVerify(secret, payload, sig))) return null;
   try {
     const data = JSON.parse(fromUtf8(b64urlDecode(payload))) as SessionPayload;
-    if (!data.uid || typeof data.exp !== "number" || data.exp < Date.now() / 1000) return null;
+    if (typeof data.uid !== "string" || !data.uid || typeof data.exp !== "number" || data.exp < Date.now() / 1000) return null;
+    if (data.ep !== undefined && (typeof data.ep !== "number" || !Number.isInteger(data.ep) || data.ep < 0)) return null;
     return data;
   } catch {
     return null;
