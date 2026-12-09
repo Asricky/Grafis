@@ -1,0 +1,645 @@
+import { Hono, type Context } from "hono";
+import { getCookie } from "hono/cookie";
+import { APP_NAME, DEFAULT_ORG, FORMAT_BY_CODE } from "../shared/constants";
+import { addMonths, isDate, monthStart, todayWIB } from "../shared/dates";
+import { normalizePolicy } from "../shared/policy";
+import {
+  actionSchema,
+  commentSchema,
+  departmentListSchema,
+  fieldErrors,
+  importCommitSchema,
+  inviteSchema,
+  orgSchema,
+  passwordChangeSchema,
+  profileSchema,
+  programListSchema,
+  requestInputSchema,
+  requestPatchSchema,
+  signInSchema,
+  signUpSchema,
+  userUpdateSchema,
+} from "../shared/schemas";
+import { normalizePhone, spreadsheetIdFrom } from "../shared/links";
+import { isImportTab } from "../shared/importer";
+import type { ActivityFeedItem, AppConfig, Bootstrap, CalendarItem, Department, Program, User } from "../shared/types";
+import { availableActions, canEdit, isOwner } from "../shared/workflow";
+import { adminEmails, devLoginEnabled, isLocalhost, sheetsConfigured, type Env } from "./env";
+import { verifyGoogleIdToken } from "./google/idToken";
+import { parseServiceAccount, serviceAccountEmail } from "./google/serviceAccount";
+import { SheetsApi } from "./google/sheetsApi";
+import { addComment, canView, createRequest, importRows, patchRequest, runAction, summarize, toPublicUser } from "./services/requests";
+import { clearAttempts, hashPassword, nameKey, recordAttempt, temporaryPassword, throttled, verifyPassword } from "./password";
+import { COOKIE, clearCookieHeader, cookieHeader, createSession, needsRefresh, readSession, sessionSecret } from "./session";
+import { getStore } from "./store";
+import type { Snapshot, Store } from "./store/store";
+import { HttpError, newId, nowIso } from "./util";
+import type { z } from "zod";
+
+type AppEnv = { Bindings: Env; Variables: { me: User; store: Store } };
+type C = Context<AppEnv>;
+
+export const app = new Hono<AppEnv>().basePath("/api");
+
+// ---------------------------------------------------------------------------
+// Plumbing
+
+function allowedOrigins(c: C): Set<string> {
+  const url = new URL(c.req.url);
+  const set = new Set<string>([url.origin]);
+  for (const o of (c.env.APP_ORIGINS ?? "").split(",")) if (o.trim()) set.add(o.trim());
+  if (isLocalhost(c.req.url)) {
+    for (const port of ["5173", "4173", "8788"]) {
+      set.add(`http://localhost:${port}`);
+      set.add(`http://127.0.0.1:${port}`);
+    }
+  }
+  return set;
+}
+
+app.use("*", async (c, next) => {
+  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    const origin = c.req.header("origin");
+    if (origin && !allowedOrigins(c).has(origin)) throw new HttpError(403, "Permintaan dari situs lain ditolak.");
+    if (!origin) {
+      const site = c.req.header("sec-fetch-site");
+      if (site && site !== "same-origin" && site !== "none") throw new HttpError(403, "Permintaan dari situs lain ditolak.");
+    }
+    if (!(c.req.header("content-type") ?? "").includes("application/json")) throw new HttpError(415, "Kirim data sebagai JSON.");
+  }
+  await next();
+  c.res.headers.set("cache-control", "no-store");
+  c.res.headers.set("x-content-type-options", "nosniff");
+});
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) {
+    return c.json({ error: err.message, ...err.extra }, err.status as 400);
+  }
+  console.error(err);
+  return c.json({ error: "Terjadi kesalahan di server. Coba lagi." }, 500);
+});
+
+app.notFound((c) => c.json({ error: "Endpoint tidak ditemukan." }, 404));
+
+async function body<S extends z.ZodType>(c: C, schema: S): Promise<z.infer<S>> {
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    throw new HttpError(400, "Body JSON tidak valid.");
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    const fields = fieldErrors(parsed.error);
+    throw new HttpError(400, Object.values(fields)[0] ?? "Isian tidak valid.", { fields });
+  }
+  return parsed.data;
+}
+
+function secure(c: C) {
+  return new URL(c.req.url).protocol === "https:";
+}
+
+async function startSession(c: C, user: User) {
+  const token = await createSession(sessionSecret(c.env.SESSION_SECRET), user.id);
+  c.header("set-cookie", cookieHeader(token, secure(c)), { append: true });
+}
+
+async function currentUser(c: C): Promise<User | null> {
+  const secret = sessionSecret(c.env.SESSION_SECRET);
+  const session = await readSession(secret, getCookie(c, COOKIE));
+  if (!session) return null;
+  const store = await getStore(c.env, c.req.url);
+  let me = (await store.snapshot()).users.find((u) => u.item.id === session.uid)?.item;
+  if (!me) me = (await store.snapshot(true)).users.find((u) => u.item.id === session.uid)?.item;
+  if (!me) return null;
+  if (me.status === "blocked") throw new HttpError(403, "Akun kamu diblokir admin DCM.", { code: "blocked" });
+  if (adminEmails(c.env).includes(me.email) && me.role !== "admin") me = { ...me, role: "admin" };
+  if (needsRefresh(session)) await startSession(c, me);
+  c.set("store", store);
+  return me;
+}
+
+const auth = async (c: C, next: () => Promise<void>) => {
+  const me = await currentUser(c);
+  if (!me) throw new HttpError(401, "Silakan masuk dulu.", { code: "unauthenticated" });
+  c.set("me", me);
+  await next();
+};
+
+const admin = async (c: C, next: () => Promise<void>) => {
+  if (c.get("me").role !== "admin") throw new HttpError(403, "Khusus admin DCM.");
+  await next();
+};
+
+function needsProfile(u: User): boolean {
+  if (!u.name.trim()) return true;
+  if (u.role === "admin") return false;
+  return !u.department;
+}
+
+/**
+ * Whether an account has a password. One set a moment ago may not be in this data centre's
+ * cache yet, so a miss reads the sheet again before saying no.
+ */
+async function hasPassword(store: Store, id: string, snap?: Snapshot): Promise<boolean> {
+  const has = (s: Snapshot) => s.credentials.some((cr) => cr.item.id === id);
+  if (has(snap ?? (await store.snapshot()))) return true;
+  return has(await store.snapshot(true));
+}
+
+function clientIp(c: C): string {
+  return c.req.header("cf-connecting-ip") ?? "local";
+}
+
+// ---------------------------------------------------------------------------
+// Public
+
+app.get("/config", async (c) => {
+  const storeReady = sheetsConfigured(c.env) || devLoginEnabled(c.env, c.req.url);
+  // Sign-up picks a division before there is a session, so the active names are public.
+  let departments: string[] = [];
+  if (storeReady) {
+    try {
+      const snap = await (await getStore(c.env, c.req.url)).snapshot();
+      departments = snap.departments.filter((d) => d.active).map((d) => d.name);
+    } catch {
+      /* the form says the list could not load */
+    }
+  }
+  const config: AppConfig = {
+    googleClientId: c.env.GOOGLE_CLIENT_ID ?? "",
+    devLogin: devLoginEnabled(c.env, c.req.url),
+    storeReady,
+    appName: APP_NAME,
+    departments,
+  };
+  return c.json(config);
+});
+
+app.get("/health", async (c) => {
+  const store = await getStore(c.env, c.req.url);
+  await store.snapshot();
+  return c.json({ ok: true, store: store.kind });
+});
+
+async function loginUser(c: C, identity: { email: string; name: string; picture: string }, roleHint?: User["role"]) {
+  const store = await getStore(c.env, c.req.url);
+  const isBootstrapAdmin = adminEmails(c.env).includes(identity.email);
+  const user = await store.findOrCreateUser(identity.email, () => ({
+    email: identity.email,
+    name: identity.name,
+    role: isBootstrapAdmin || roleHint === "admin" ? "admin" : "requester",
+    status: "active",
+    department: "",
+    phone: "",
+    avatarUrl: identity.picture,
+    teamRoles: [],
+    picDepartments: [],
+    lastLoginAt: nowIso(),
+  }));
+  if (user.status === "blocked") throw new HttpError(403, "Akun kamu diblokir admin DCM.", { code: "blocked" });
+  const lastLogin = Date.parse(user.lastLoginAt || "1970-01-01");
+  const promote = isBootstrapAdmin && user.role !== "admin";
+  const refreshAvatar = identity.picture && identity.picture !== user.avatarUrl;
+  let saved = user;
+  if (promote || refreshAvatar || !user.name || Date.now() - lastLogin > 3_600_000) {
+    saved = await store.updateUser(user.id, null, (cur) => ({
+      next: {
+        ...cur,
+        role: promote ? "admin" : cur.role,
+        name: cur.name || identity.name,
+        avatarUrl: identity.picture || cur.avatarUrl,
+        lastLoginAt: nowIso(),
+      },
+    }));
+  }
+  await startSession(c, saved);
+  return c.json({ me: saved, needsProfile: needsProfile(saved) });
+}
+
+app.post("/auth/google", async (c) => {
+  const clientId = c.env.GOOGLE_CLIENT_ID;
+  if (!clientId) throw new HttpError(503, "Login Google belum dikonfigurasi (GOOGLE_CLIENT_ID).");
+  const { credential } = await c.req.json<{ credential?: string }>();
+  if (!credential || typeof credential !== "string" || credential.length > 4096) throw new HttpError(400, "Token Google kosong.");
+  const identity = await verifyGoogleIdToken(credential, clientId);
+  return loginUser(c, identity);
+});
+
+app.post("/auth/dev", async (c) => {
+  if (!devLoginEnabled(c.env, c.req.url)) throw new HttpError(404, "Endpoint tidak ditemukan.");
+  const { email, name, role } = await c.req.json<{ email?: string; name?: string; role?: string }>();
+  const clean = String(email ?? "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) throw new HttpError(400, "E-mail tidak valid.");
+  return loginUser(c, { email: clean, name: String(name ?? "").trim().slice(0, 80), picture: "" }, role === "admin" ? "admin" : "requester");
+});
+
+// Name and password. Sign-up asks for the division too and makes a PJ; admins promote in Pengguna.
+
+app.post("/auth/signup", async (c) => {
+  const input = await body(c, signUpSchema);
+  const ipKey = `signup|${clientIp(c)}`;
+  if (throttled(ipKey, 10)) throw new HttpError(429, "Terlalu banyak akun baru dari jaringan ini. Coba lagi nanti.");
+  const store = await getStore(c.env, c.req.url);
+  const snap = await store.snapshot();
+  const dept = snap.departments.find((d) => d.active && d.name.toLowerCase() === input.department.toLowerCase());
+  if (!dept) throw new HttpError(400, "Pilih divisi dari daftar.", { fields: { department: "Pilih divisi dari daftar." } });
+  const key = nameKey(input.name);
+  const user = await store.createAccount(
+    {
+      email: "",
+      name: input.name.replace(/\s+/g, " "),
+      role: "requester",
+      status: "active",
+      department: dept.name,
+      phone: "",
+      avatarUrl: "",
+      teamRoles: [],
+      picDepartments: [],
+      lastLoginAt: nowIso(),
+    },
+    await hashPassword(input.password),
+    (fresh) => fresh.users.some((u) => nameKey(u.item.name) === key),
+  );
+  recordAttempt(ipKey);
+  await startSession(c, user);
+  return c.json({ me: user, needsProfile: needsProfile(user) }, 201);
+});
+
+app.post("/auth/password", async (c) => {
+  const input = await body(c, signInSchema);
+  const key = nameKey(input.name);
+  const attemptKey = `signin|${key}|${clientIp(c)}`;
+  if (throttled(attemptKey, 6)) throw new HttpError(429, "Terlalu banyak percobaan. Coba lagi dalam 15 menit.");
+  const store = await getStore(c.env, c.req.url);
+  let snap = await store.snapshot();
+  let candidates = snap.users.filter((u) => nameKey(u.item.name) === key);
+  // A brand-new account may not be in this data centre's cache yet.
+  if (!candidates.some((u) => snap.credentials.some((cr) => cr.item.id === u.item.id))) {
+    snap = await store.snapshot(true);
+    candidates = snap.users.filter((u) => nameKey(u.item.name) === key);
+  }
+  let user: User | null = null;
+  for (const cand of candidates) {
+    const cred = snap.credentials.find((cr) => cr.item.id === cand.item.id);
+    if (cred && (await verifyPassword(input.password, cred.item.hash))) {
+      user = cand.item;
+      break;
+    }
+  }
+  if (!user) {
+    if (!candidates.length) await verifyPassword(input.password, undefined);
+    recordAttempt(attemptKey);
+    throw new HttpError(401, "Nama atau kata sandi salah.", { code: "bad_credentials" });
+  }
+  clearAttempts(attemptKey);
+  if (user.status === "blocked") throw new HttpError(403, "Akun kamu diblokir admin DCM.", { code: "blocked" });
+  let saved = user;
+  if (Date.now() - Date.parse(user.lastLoginAt || "1970-01-01") > 3_600_000) {
+    saved = await store.updateUser(user.id, null, (cur) => ({ next: { ...cur, lastLoginAt: nowIso() } }));
+  }
+  if (adminEmails(c.env).includes(saved.email) && saved.role !== "admin") saved = { ...saved, role: "admin" };
+  await startSession(c, saved);
+  return c.json({ me: saved, needsProfile: needsProfile(saved) });
+});
+
+app.post("/auth/logout", (c) => {
+  c.header("set-cookie", clearCookieHeader(secure(c)), { append: true });
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Signed-in
+
+app.use("/bootstrap", auth);
+app.use("/me", auth);
+app.use("/me/*", auth);
+app.use("/requests", auth);
+app.use("/requests/*", auth);
+app.use("/calendar", auth);
+app.use("/activity", auth);
+app.use("/users", auth, admin);
+app.use("/users/*", auth, admin);
+app.use("/settings", auth, admin);
+app.use("/departments", auth, admin);
+app.use("/programs", auth, admin);
+app.use("/import/*", auth, admin);
+
+app.get("/bootstrap", async (c) => {
+  const me = c.get("me");
+  const store = c.get("store");
+  const snap = await store.snapshot();
+  const data: Bootstrap = {
+    me,
+    needsProfile: needsProfile(me),
+    needsPassword: !(await hasPassword(store, me.id, snap)),
+    departments: snap.departments.filter((d) => d.active || me.role === "admin"),
+    programs: snap.programs.filter((p) => p.active || me.role === "admin"),
+    team: snap.users
+      .map((u) => u.item)
+      .filter((u) => u.role === "admin" && u.status === "active")
+      .map((u) => toPublicUser(u, true)),
+    settings: snap.settings,
+    store: c.get("store").kind,
+    today: todayWIB(),
+    serviceAccountEmail: me.role === "admin" ? serviceAccountEmail(c.env.GOOGLE_SERVICE_ACCOUNT) : undefined,
+  };
+  return c.json(data);
+});
+
+app.patch("/me", async (c) => {
+  const me = c.get("me");
+  const input = await body(c, profileSchema);
+  const store = c.get("store");
+  const snap = await store.snapshot();
+  const dept = snap.departments.find((d) => d.name.toLowerCase() === input.department.toLowerCase());
+  if (me.role !== "admin" && !dept) throw new HttpError(400, "Pilih divisi dari daftar.", { fields: { department: "Pilih divisi dari daftar." } });
+  const phone = input.phone ? normalizePhone(input.phone) : "";
+  const saved = await store.updateUser(me.id, null, (cur) => ({
+    next: { ...cur, name: input.name, department: dept?.name ?? input.department, phone: phone ?? "" },
+  }));
+  return c.json({ me: saved, needsProfile: needsProfile(saved) });
+});
+
+/** Sets a password, so an account made with Google can also sign in with name and password. */
+app.post("/me/password", async (c) => {
+  const me = c.get("me");
+  const input = await body(c, passwordChangeSchema);
+  const store = c.get("store");
+  const snap = await store.snapshot(true);
+  const cred = snap.credentials.find((cr) => cr.item.id === me.id);
+  // A stolen session must not be able to guess the old password at will.
+  const key = `change:${me.id}`;
+  if (cred) {
+    if (throttled(key, 6)) throw new HttpError(429, "Terlalu banyak percobaan. Coba lagi 15 menit lagi.");
+    if (!(await verifyPassword(input.current ?? "", cred.item.hash))) {
+      recordAttempt(key);
+      throw new HttpError(400, "Kata sandi lama salah.", { fields: { current: "Kata sandi lama salah." } });
+    }
+    clearAttempts(key);
+  }
+  await store.setPassword(me.id, await hashPassword(input.next));
+  return c.json({ ok: true });
+});
+
+app.get("/me/password", async (c) => {
+  return c.json({ hasPassword: await hasPassword(c.get("store"), c.get("me").id) });
+});
+
+// ---- requests -------------------------------------------------------------
+
+app.get("/requests", async (c) => {
+  const me = c.get("me");
+  const scope = c.req.query("scope") ?? (me.role === "admin" ? "all" : "mine");
+  const snap = await c.get("store").snapshot();
+  let items = snap.requests.map((r) => r.item);
+  if (scope === "mine") items = items.filter((r) => isOwner(r, me));
+  else if (scope === "department") {
+    if (!me.department) return c.json({ items: [] });
+    items = items.filter((r) => r.department === me.department);
+  } else if (me.role !== "admin") throw new HttpError(403, "Khusus admin DCM.");
+  items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return c.json({ items: items.map((r) => summarize(r, me.role === "admin" || isOwner(r, me))) });
+});
+
+app.post("/requests", async (c) => {
+  const me = c.get("me");
+  if (needsProfile(me)) throw new HttpError(400, "Lengkapi profil dulu.", { code: "needs_profile" });
+  const input = await body(c, requestInputSchema);
+  const item = await createRequest(c.get("store"), me, input);
+  return c.json({ item }, 201);
+});
+
+app.get("/requests/:id", async (c) => {
+  const me = c.get("me");
+  const store = c.get("store");
+  const snap = await store.snapshot();
+  const item = snap.requests.find((r) => r.item.id === c.req.param("id"))?.item;
+  if (!item || !canView(item, me)) throw new HttpError(404, "Request tidak ditemukan.");
+  const activity = await store.activityFor(item.id);
+  const full = me.role === "admin" || isOwner(item, me);
+  return c.json({
+    item: full ? item : { ...item, requesterEmail: "" },
+    activity,
+    actions: availableActions(item, me),
+    canEdit: canEdit(item, me),
+    canComment: full,
+  });
+});
+
+app.patch("/requests/:id", async (c) => {
+  const input = await body(c, requestPatchSchema);
+  const item = await patchRequest(c.get("store"), c.get("me"), c.req.param("id"), input);
+  return c.json({ item });
+});
+
+app.post("/requests/:id/actions", async (c) => {
+  const input = await body(c, actionSchema);
+  const item = await runAction(c.get("store"), c.get("me"), c.req.param("id"), input);
+  return c.json({ item });
+});
+
+app.post("/requests/:id/comments", async (c) => {
+  const { message } = await body(c, commentSchema);
+  const activity = await addComment(c.get("store"), c.get("me"), c.req.param("id"), message);
+  return c.json({ activity }, 201);
+});
+
+app.get("/calendar", async (c) => {
+  const me = c.get("me");
+  const today = todayWIB();
+  const from = c.req.query("from") ?? addMonths(monthStart(today), -1);
+  const to = c.req.query("to") ?? addMonths(monthStart(today), 2);
+  if (!isDate(from) || !isDate(to)) throw new HttpError(400, "Rentang tanggal tidak valid.");
+  const snap = await c.get("store").snapshot();
+  const items: CalendarItem[] = snap.requests
+    .map((r) => r.item)
+    .filter((r) => r.publishDate && r.status !== "cancelled" && r.status !== "rejected")
+    .filter((r) => r.publishDate <= to && (r.publishEnd || r.publishDate) >= from)
+    .map((r) => ({
+      id: r.id,
+      code: r.code,
+      title: r.title,
+      department: r.department,
+      format: r.format,
+      kind: r.kind,
+      publishDate: r.publishDate,
+      publishEnd: r.publishEnd,
+      publishTime: r.publishTime,
+      status: r.status,
+      mine: me.role === "admin" || isOwner(r, me) || r.department === me.department,
+    }));
+  return c.json({ items, from, to });
+});
+
+app.get("/activity", async (c) => {
+  const me = c.get("me");
+  const store = c.get("store");
+  const snap = await store.snapshot();
+  const visible = new Map(snap.requests.map((r) => r.item).filter((r) => canView(r, me)).map((r) => [r.id, r]));
+  const items: ActivityFeedItem[] = (await store.recentActivity(80))
+    .filter((a) => visible.has(a.requestId))
+    .slice(0, 30)
+    .map((a) => ({ ...a, requestTitle: visible.get(a.requestId)?.title ?? "", requestCode: visible.get(a.requestId)?.code ?? "" }));
+  return c.json({ items });
+});
+
+// ---- admin: users ---------------------------------------------------------
+
+app.get("/users", async (c) => {
+  const snap = await c.get("store").snapshot();
+  const withPassword = new Set(snap.credentials.map((cr) => cr.item.id));
+  const items = snap.users
+    .map((u) => ({ ...u.item, hasPassword: withPassword.has(u.item.id) })).sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === "admin" ? -1 : 1));
+  return c.json({ items });
+});
+
+app.post("/users", async (c) => {
+  const input = await body(c, inviteSchema);
+  const user = await c.get("store").createUser({
+    email: input.email,
+    name: input.name,
+    role: input.role,
+    status: "active",
+    department: input.department,
+    phone: "",
+    avatarUrl: "",
+    teamRoles: input.role === "admin" ? input.teamRoles : [],
+    picDepartments: input.role === "admin" ? input.picDepartments : [],
+    lastLoginAt: "",
+  });
+  return c.json({ item: user }, 201);
+});
+
+app.patch("/users/:id", async (c) => {
+  const me = c.get("me");
+  const input = await body(c, userUpdateSchema);
+  const id = c.req.param("id");
+  const store = c.get("store");
+  const saved = await store.updateUser(id, input.version, (cur, { snapshot }) => {
+    if (cur.id === me.id && (input.role === "requester" || input.status === "blocked")) {
+      throw new HttpError(400, "Kamu tidak bisa menurunkan atau memblokir akunmu sendiri.");
+    }
+    if (cur.role === "admin" && (input.role === "requester" || input.status === "blocked")) {
+      const admins = snapshot.users.filter((u) => u.item.role === "admin" && u.item.status === "active" && u.item.id !== cur.id);
+      if (!admins.length) throw new HttpError(400, "Minimal harus ada satu admin aktif.");
+    }
+    if (input.role === "requester" && adminEmails(c.env).includes(cur.email)) {
+      throw new HttpError(400, "E-mail ini terdaftar di ADMIN_EMAILS. Hapus dulu dari pengaturan Cloudflare.");
+    }
+    const phone = input.phone === undefined ? cur.phone : input.phone ? (normalizePhone(input.phone) ?? cur.phone) : "";
+    const role = input.role ?? cur.role;
+    return {
+      next: {
+        ...cur,
+        name: input.name ?? cur.name,
+        role,
+        status: input.status ?? cur.status,
+        department: input.department ?? cur.department,
+        phone,
+        teamRoles: role === "admin" ? (input.teamRoles ?? cur.teamRoles) : [],
+        picDepartments: role === "admin" ? (input.picDepartments ?? cur.picDepartments) : [],
+      },
+    };
+  });
+  return c.json({ item: saved });
+});
+
+/** Admin: a new one-time password for someone who forgot theirs. Shown once, never stored in plain text. */
+app.post("/users/:id/password", async (c) => {
+  const store = c.get("store");
+  const id = c.req.param("id");
+  const snap = await store.snapshot();
+  if (!snap.users.some((u) => u.item.id === id)) throw new HttpError(404, "Akun tidak ditemukan.");
+  const password = temporaryPassword();
+  await store.setPassword(id, await hashPassword(password));
+  return c.json({ password });
+});
+
+// ---- admin: settings ------------------------------------------------------
+
+app.put("/settings", async (c) => {
+  const me = c.get("me");
+  const raw = await c.req.json<{ policy?: unknown; org?: unknown }>();
+  const store = c.get("store");
+  if (raw.policy !== undefined) await store.saveSetting("policy", normalizePolicy(raw.policy), me.email);
+  if (raw.org !== undefined) {
+    const parsed = orgSchema.safeParse({ ...DEFAULT_ORG, ...(raw.org as object) });
+    if (!parsed.success) throw new HttpError(400, "Periksa data organisasi.", { fields: fieldErrors(parsed.error) });
+    await store.saveSetting("org", parsed.data, me.email);
+  }
+  return c.json({ settings: (await store.snapshot()).settings });
+});
+
+function slug(s: string) {
+  return (
+    s
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^\w\s-]/g, "")
+      .trim()
+      .replace(/[\s_]+/g, "-")
+      .slice(0, 32) || newId().slice(0, 8)
+  );
+}
+
+app.put("/departments", async (c) => {
+  const list = await body(c, departmentListSchema);
+  const used = new Set<string>();
+  const items: Department[] = list.map((d, i) => {
+    let id = d.id || slug(d.name);
+    while (used.has(id)) id = `${id}-${i}`;
+    used.add(id);
+    return { id, name: d.name, aliases: d.aliases, active: d.active, sort: i + 1 };
+  });
+  const names = new Set(items.map((d) => d.name.toLowerCase()));
+  if (names.size !== items.length) throw new HttpError(400, "Nama divisi tidak boleh kembar.");
+  await c.get("store").replaceDepartments(items);
+  return c.json({ items });
+});
+
+app.put("/programs", async (c) => {
+  const list = await body(c, programListSchema);
+  const items: Program[] = list.map((p) => ({ ...p, id: p.id || newId().slice(0, 12) }));
+  await c.get("store").replacePrograms(items);
+  return c.json({ items });
+});
+
+// ---- admin: import ----------------------------------------------------------
+
+app.post("/import/sheet", async (c) => {
+  const { url } = await c.req.json<{ url?: string }>();
+  const id = spreadsheetIdFrom(String(url ?? ""));
+  if (!id) throw new HttpError(400, "Tempel link Google Sheets yang valid.");
+  if (!c.env.GOOGLE_SERVICE_ACCOUNT) throw new HttpError(503, "Impor dari Google Sheets butuh service account. Pakai upload .xlsx dulu.");
+  const api = new SheetsApi(parseServiceAccount(c.env.GOOGLE_SERVICE_ACCOUNT));
+  const meta = (await api.meta(id, "sheets.properties(title,gridProperties(rowCount))")) as {
+    sheets?: Array<{ properties?: { title?: string; gridProperties?: { rowCount?: number } } }>;
+  };
+  const tabs = (meta.sheets ?? [])
+    .map((s) => ({ title: s.properties?.title ?? "", rows: s.properties?.gridProperties?.rowCount ?? 1000 }))
+    .filter((t) => isImportTab(t.title));
+  if (!tabs.length) throw new HttpError(400, "Tidak ada tab Request atau LIST PROGRAM di spreadsheet ini.");
+  const params = new URLSearchParams({
+    includeGridData: "true",
+    fields:
+      "properties.title,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue,effectiveValue,effectiveFormat.numberFormat.type,hyperlink,textFormatRuns.format.link.uri))))",
+  });
+  // Read each tab to its last row (a year of requests fits easily under the cap).
+  for (const t of tabs) params.append("ranges", `'${t.title.replace(/'/g, "''")}'!A1:CZ${Math.min(Math.max(t.rows, 1), 3000)}`);
+  const res = await api.getRaw(id, params);
+  if (!res.ok) throw await api.toError(res);
+  // Streamed through untouched: the browser parses it, the Worker stays within its CPU budget.
+  return new Response(res.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+});
+
+app.post("/import/commit", async (c) => {
+  const { rows } = await body(c, importCommitSchema);
+  for (const r of rows) {
+    if (!FORMAT_BY_CODE[r.format]) throw new HttpError(400, `Format "${r.format}" tidak dikenal.`);
+  }
+  const result = await importRows(c.get("store"), c.get("me"), rows);
+  return c.json(result);
+});

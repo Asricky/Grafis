@@ -1,0 +1,7 @@
+# Cloudflare Pages project: https://dcmworkspace.pages.dev
+# Secrets (GOOGLE_SERVICE_ACCOUNT, SHEET_ID, GOOGLE_CLIENT_ID, SESSION_SECRET, ADMIN_EMAILS) are set with
+#   npx wrangler pages secret put <NAME> --project-name dcmworkspace
+# Local development reads them from .dev.vars (see .dev.vars.example). Full walkthrough: docs/SETUP.md.
+name = "dcmworkspace"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-12-01"

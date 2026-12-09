@@ -1,0 +1,449 @@
+// Data access with a two-level cache (isolate memory + Cloudflare Cache API per data centre).
+// Google Sheets allows 60 reads per minute per user, and the service account counts as one user,
+// so every read path goes through the cache and every write refreshes it.
+
+import { HttpError, newId, nowIso, withLock } from "../util";
+import { applyOps, type GridBackend, type WriteOp } from "./backends";
+import {
+  ACTIVITY,
+  ALL_TABLES,
+  CORE_TABS,
+  CREDENTIALS,
+  DEPARTMENTS,
+  PROGRAMS,
+  REQUESTS,
+  SCHEMA_VERSION,
+  SETTINGS,
+  USERS,
+  cellTooLong,
+  decodeRow,
+  decodeTable,
+  encodeRow,
+  gridHeader,
+  headerOf,
+  type Credential,
+  type Located,
+  type Row,
+  type SettingRow,
+  type TableDef,
+} from "./tables";
+import { DEFAULT_DEPARTMENTS, DEFAULT_ORG } from "../../shared/constants";
+import { DEFAULT_POLICY, normalizePolicy } from "../../shared/policy";
+import type { Activity, AppSettings, Department, Program, RequestItem, User } from "../../shared/types";
+import { todayWIB } from "../../shared/dates";
+
+const TTL_MS = 20_000;
+/** Settings key whose row records that the default departments were written. */
+const SEEDED_KEY = "defaults_seeded";
+
+type Grids = Record<string, Row[]>;
+
+interface CacheEntry {
+  at: number;
+  grids: Grids;
+}
+
+/** Per-isolate memory, shared by all requests that land on the same isolate. */
+const l1 = new Map<string, CacheEntry>();
+const ensured = new Set<string>();
+
+export interface Snapshot {
+  users: Located<User>[];
+  requests: Located<RequestItem>[];
+  departments: Department[];
+  programs: Program[];
+  settings: AppSettings;
+  settingRows: Located<SettingRow>[];
+  /** Server only: never put a snapshot or a credential in a response. */
+  credentials: Located<Credential>[];
+  headers: Record<string, string[]>;
+}
+
+export class Store {
+  constructor(
+    readonly backend: GridBackend,
+    /** Unguessable namespace (derived from the secret and sheet id). */
+    private ns: string,
+    /** Origin used to build Cache API keys; null disables the shared cache. */
+    private cacheOrigin: string | null,
+  ) {}
+
+  get kind() {
+    return this.backend.kind;
+  }
+
+  // ---- cache --------------------------------------------------------------
+
+  private cacheUrl(key: string) {
+    return `${this.cacheOrigin}/__cache/${this.ns}/${key}`;
+  }
+
+  private sharedCache(): Cache | null {
+    if (!this.cacheOrigin || typeof caches === "undefined") return null;
+    return (caches as unknown as { default?: Cache }).default ?? null;
+  }
+
+  private async cacheGet(key: string): Promise<Grids | null> {
+    const hit = l1.get(`${this.ns}:${key}`);
+    if (hit && Date.now() - hit.at < TTL_MS) return hit.grids;
+    const cache = this.sharedCache();
+    if (!cache) return null;
+    try {
+      const res = await cache.match(this.cacheUrl(key));
+      if (!res) return null;
+      const entry = (await res.json()) as CacheEntry;
+      if (Date.now() - entry.at > TTL_MS) return null;
+      l1.set(`${this.ns}:${key}`, entry);
+      return entry.grids;
+    } catch {
+      return null;
+    }
+  }
+
+  private async cachePut(key: string, grids: Grids, at = Date.now()): Promise<void> {
+    const entry: CacheEntry = { at, grids };
+    l1.set(`${this.ns}:${key}`, entry);
+    const cache = this.sharedCache();
+    if (!cache) return;
+    try {
+      await cache.put(
+        this.cacheUrl(key),
+        new Response(JSON.stringify(entry), {
+          headers: { "content-type": "application/json", "cache-control": `max-age=${Math.ceil(TTL_MS / 1000)}` },
+        }),
+      );
+    } catch {
+      /* the shared cache is an optimisation */
+    }
+  }
+
+  // ---- schema ------------------------------------------------------------
+
+  async ensureSchema(): Promise<void> {
+    const key = `${this.ns}:schema:${SCHEMA_VERSION}`;
+    if (ensured.has(key)) return;
+    await withLock(key, async () => {
+      if (ensured.has(key)) return;
+      const cache = this.sharedCache();
+      const marker = this.cacheUrl(`schema-${SCHEMA_VERSION}`);
+      if (cache && (await cache.match(marker).catch(() => undefined))) {
+        ensured.add(key);
+        return;
+      }
+      await this.backend.ensure(ALL_TABLES.map((t) => ({ name: t.name, header: headerOf(t as TableDef<unknown>) })));
+      await this.seedDefaults();
+      ensured.add(key);
+      if (cache) {
+        await cache.put(marker, new Response("ok", { headers: { "cache-control": "max-age=3600" } })).catch(() => undefined);
+      }
+    });
+  }
+
+  /**
+   * First run: write the departments from the Content Matrix into an empty departments tab, and a
+   * marker row in settings in the same batch. The marker, not "this request created the tab",
+   * decides whether to seed: Google can create the tabs and still answer with an error, and the
+   * retry then finds them already there. With the marker the next schema check finishes that first
+   * run, and departments an admin deletes on purpose never come back.
+   */
+  private async seedDefaults(): Promise<void> {
+    const grids = await this.backend.read([DEPARTMENTS.name, SETTINGS.name]);
+    const settings = decodeTable(SETTINGS, grids[SETTINGS.name], "key");
+    if (settings.some((s) => s.item.key === SEEDED_KEY)) return;
+    const deptGrid = grids[DEPARTMENTS.name] ?? [];
+    const deptHeader = gridHeader(deptGrid).length ? gridHeader(deptGrid) : headerOf(DEPARTMENTS);
+    const settingsHeader = gridHeader(grids[SETTINGS.name]).length ? gridHeader(grids[SETTINGS.name]) : headerOf(SETTINGS);
+    const ops: WriteOp[] = [];
+    if (deptGrid.length <= 1) {
+      const rows = DEFAULT_DEPARTMENTS.map((d, i) =>
+        encodeRow(DEPARTMENTS, deptHeader, { id: d.id, name: d.name, aliases: d.aliases, active: true, sort: i + 1 }),
+      );
+      ops.push({ type: "append", tab: DEPARTMENTS.name, rows });
+    }
+    const marker: SettingRow = { key: SEEDED_KEY, value: true, updatedAt: nowIso(), updatedBy: "system" };
+    ops.push({ type: "append", tab: SETTINGS.name, rows: [encodeRow(SETTINGS, settingsHeader, marker)] });
+    await this.backend.write(ops);
+  }
+
+  // ---- reads -------------------------------------------------------------
+
+  private async grids(key: "core" | "activity", fresh = false): Promise<Grids> {
+    await this.ensureSchema();
+    if (!fresh) {
+      const cached = await this.cacheGet(key);
+      if (cached) return cached;
+    }
+    return withLock(`read:${this.ns}:${key}`, async () => {
+      if (!fresh) {
+        const again = await this.cacheGet(key);
+        if (again) return again;
+      }
+      const at = Date.now();
+      const grids = await this.backend.read(key === "core" ? CORE_TABS : [ACTIVITY.name]);
+      await this.cachePut(key, grids, at);
+      return grids;
+    });
+  }
+
+  async snapshot(fresh = false): Promise<Snapshot> {
+    const g = await this.grids("core", fresh);
+    const settingRows = decodeTable(SETTINGS, g[SETTINGS.name], "key");
+    const setting = (k: string) => settingRows.find((s) => s.item.key === k)?.item.value;
+    const org = { ...DEFAULT_ORG, ...((setting("org") as object | undefined) ?? {}) };
+    return {
+      users: decodeTable(USERS, g[USERS.name]),
+      requests: decodeTable(REQUESTS, g[REQUESTS.name]),
+      // Two first runs on two isolates at once can both seed; the copies share ids, so keep the first.
+      departments: decodeTable(DEPARTMENTS, g[DEPARTMENTS.name])
+        .map((d) => d.item)
+        .filter((d, i, all) => all.findIndex((o) => o.id === d.id) === i)
+        .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name)),
+      programs: decodeTable(PROGRAMS, g[PROGRAMS.name])
+        .map((p) => p.item)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      settings: { policy: normalizePolicy(setting("policy") ?? DEFAULT_POLICY), org },
+      settingRows,
+      credentials: decodeTable(CREDENTIALS, g[CREDENTIALS.name], "user_id"),
+      headers: Object.fromEntries(CORE_TABS.map((t) => [t, gridHeader(g[t])])),
+    };
+  }
+
+  async activityFor(requestId: string): Promise<Activity[]> {
+    const g = await this.grids("activity");
+    return decodeTable(ACTIVITY, g[ACTIVITY.name])
+      .map((a) => a.item)
+      .filter((a) => a.requestId === requestId)
+      .sort((a, b) => a.at.localeCompare(b.at));
+  }
+
+  async recentActivity(limit = 30): Promise<Activity[]> {
+    const g = await this.grids("activity");
+    return decodeTable(ACTIVITY, g[ACTIVITY.name])
+      .map((a) => a.item)
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, limit);
+  }
+
+  // ---- writes ------------------------------------------------------------
+
+  /** Writes ops, then folds them into the cached grids so the next read sees them. */
+  private async commit(ops: WriteOp[]): Promise<void> {
+    for (const op of ops) {
+      const rows = op.type === "update" ? [op.row] : op.rows;
+      if (rows.some(cellTooLong)) {
+        throw new HttpError(413, "Isian terlalu panjang untuk disimpan. Pindahkan brief panjang ke Google Docs lalu tempel link-nya.");
+      }
+    }
+    await this.backend.write(ops);
+    for (const key of ["core", "activity"] as const) {
+      const tabs = key === "core" ? CORE_TABS : [ACTIVITY.name];
+      if (!ops.some((o) => tabs.includes(o.tab))) continue;
+      const cached = l1.get(`${this.ns}:${key}`);
+      if (!cached) continue;
+      const copy: Grids = Object.fromEntries(Object.entries(cached.grids).map(([k, v]) => [k, v.map((r) => [...r])]));
+      applyOps(copy, ops);
+      await this.cachePut(key, copy, cached.at);
+    }
+  }
+
+  private activityRows(header: string[], acts: Activity[]): Row[] {
+    return acts.map((a) => encodeRow(ACTIVITY, header, a));
+  }
+
+  private async activityHeader(): Promise<string[]> {
+    const g = await this.grids("activity");
+    const h = gridHeader(g[ACTIVITY.name]);
+    return h.length ? h : headerOf(ACTIVITY);
+  }
+
+  /**
+   * Read-check-write on one row. The row is re-read from the backend so a stale cache can never
+   * overwrite newer data; `expectedVersion` (when given) must match the stored version.
+   */
+  private async mutate<T extends { id: string; version: number }>(
+    def: TableDef<T>,
+    id: string,
+    expectedVersion: number | null,
+    fn: (current: T, ctx: { snapshot: Snapshot }) => { next: T; activity?: Activity[] } | Promise<{ next: T; activity?: Activity[] }>,
+  ): Promise<T> {
+    return withLock(`${def.name}:${id}`, async () => {
+      let snap = await this.snapshot();
+      const list = def.name === USERS.name ? snap.users : snap.requests;
+      let located = (list as unknown as Located<T>[]).find((l) => l.item.id === id);
+      if (!located) throw new HttpError(404, "Data tidak ditemukan.");
+      let header = snap.headers[def.name] ?? headerOf(def);
+      let raw = await this.backend.readRow(def.name, located.rowNumber);
+      let current = raw ? decodeRow(def, header, raw) : null;
+      if (!current || current.id !== id) {
+        // Someone moved rows in the sheet. Reload and locate again.
+        snap = await this.snapshot(true);
+        const again = ((def.name === USERS.name ? snap.users : snap.requests) as unknown as Located<T>[]).find((l) => l.item.id === id);
+        if (!again) throw new HttpError(404, "Data tidak ditemukan.");
+        located = again;
+        header = snap.headers[def.name] ?? headerOf(def);
+        raw = await this.backend.readRow(def.name, located.rowNumber);
+        current = raw ? decodeRow(def, header, raw) : null;
+        if (!current || current.id !== id) throw new HttpError(409, "Spreadsheet sedang diubah. Coba lagi.");
+      }
+      if (expectedVersion !== null && current.version !== expectedVersion) {
+        throw new HttpError(409, "Data ini baru saja diubah orang lain. Muat ulang lalu coba lagi.", { code: "conflict" });
+      }
+      const { next, activity = [] } = await fn(current, { snapshot: snap });
+      const saved = { ...next, version: current.version + 1 } as T;
+      if ("updatedAt" in saved) (saved as unknown as { updatedAt: string }).updatedAt = nowIso();
+      const ops: WriteOp[] = [{ type: "update", tab: def.name, rowNumber: located.rowNumber, row: encodeRow(def, header, saved, raw ?? []) }];
+      if (activity.length) ops.push({ type: "append", tab: ACTIVITY.name, rows: this.activityRows(await this.activityHeader(), activity) });
+      await this.commit(ops);
+      return saved;
+    });
+  }
+
+  async updateRequest(
+    id: string,
+    expectedVersion: number | null,
+    fn: (current: RequestItem, ctx: { snapshot: Snapshot }) => { next: RequestItem; activity?: Activity[] },
+  ): Promise<RequestItem> {
+    return this.mutate(REQUESTS, id, expectedVersion, fn);
+  }
+
+  async updateUser(id: string, expectedVersion: number | null, fn: (current: User, ctx: { snapshot: Snapshot }) => { next: User }): Promise<User> {
+    return this.mutate(USERS, id, expectedVersion, fn);
+  }
+
+  /** Request codes: DCM-YYMM-NNN, numbered per month of submission. */
+  static nextCode(existing: string[], dateIso: string): string {
+    const d = dateIso.slice(0, 10);
+    const prefix = `DCM-${d.slice(2, 4)}${d.slice(5, 7)}-`;
+    let max = 0;
+    for (const c of existing) {
+      if (c.startsWith(prefix)) max = Math.max(max, Number(c.slice(prefix.length)) || 0);
+    }
+    return prefix + String(max + 1).padStart(3, "0");
+  }
+
+  async createRequests(build: (codeFor: (date: string) => string, snapshot: Snapshot) => { items: RequestItem[]; activity: Activity[] }): Promise<RequestItem[]> {
+    return withLock(`${this.ns}:create-request`, async () => {
+      const snap = await this.snapshot(true);
+      const codes = snap.requests.map((r) => r.item.code);
+      const codeFor = (date: string) => {
+        const code = Store.nextCode(codes, date || todayWIB());
+        codes.push(code);
+        return code;
+      };
+      const { items, activity } = build(codeFor, snap);
+      if (!items.length) return [];
+      const header = snap.headers[REQUESTS.name]?.length ? snap.headers[REQUESTS.name]! : headerOf(REQUESTS);
+      const ops: WriteOp[] = [{ type: "append", tab: REQUESTS.name, rows: items.map((i) => encodeRow(REQUESTS, header, i)) }];
+      if (activity.length) ops.push({ type: "append", tab: ACTIVITY.name, rows: this.activityRows(await this.activityHeader(), activity) });
+      await this.commit(ops);
+      return items;
+    });
+  }
+
+  async addActivity(acts: Activity[]): Promise<void> {
+    if (!acts.length) return;
+    await this.commit([{ type: "append", tab: ACTIVITY.name, rows: this.activityRows(await this.activityHeader(), acts) }]);
+  }
+
+  async createUser(user: Omit<User, "id" | "version" | "createdAt" | "updatedAt">): Promise<User> {
+    return withLock(`${this.ns}:create-user`, async () => {
+      const snap = await this.snapshot(true);
+      if (user.email && snap.users.some((u) => u.item.email === user.email)) throw new HttpError(409, "E-mail ini sudah terdaftar.");
+      const now = nowIso();
+      const created: User = { ...user, id: newId(), version: 1, createdAt: now, updatedAt: now };
+      const header = snap.headers[USERS.name]?.length ? snap.headers[USERS.name]! : headerOf(USERS);
+      await this.commit([{ type: "append", tab: USERS.name, rows: [encodeRow(USERS, header, created)] }]);
+      return created;
+    });
+  }
+
+  /**
+   * Sign-up: the user row and its password hash in one write. `isTaken` runs on a fresh read
+   * under the lock, so two people can't claim the same name at once.
+   */
+  async createAccount(
+    user: Omit<User, "id" | "version" | "createdAt" | "updatedAt">,
+    hash: string,
+    isTaken: (snap: Snapshot) => boolean,
+  ): Promise<User> {
+    return withLock(`${this.ns}:create-user`, async () => {
+      const snap = await this.snapshot(true);
+      if (isTaken(snap)) {
+        throw new HttpError(409, "Nama ini sudah dipakai akun lain. Tambahkan nama belakang atau inisial.", {
+          fields: { name: "Nama ini sudah dipakai akun lain. Tambahkan nama belakang atau inisial." },
+        });
+      }
+      const now = nowIso();
+      const created: User = { ...user, id: newId(), version: 1, createdAt: now, updatedAt: now };
+      const cred: Credential = { id: created.id, hash, updatedAt: now, version: 1 };
+      const userHeader = snap.headers[USERS.name]?.length ? snap.headers[USERS.name]! : headerOf(USERS);
+      const credHeader = snap.headers[CREDENTIALS.name]?.length ? snap.headers[CREDENTIALS.name]! : headerOf(CREDENTIALS);
+      await this.commit([
+        { type: "append", tab: USERS.name, rows: [encodeRow(USERS, userHeader, created)] },
+        { type: "append", tab: CREDENTIALS.name, rows: [encodeRow(CREDENTIALS, credHeader, cred)] },
+      ]);
+      return created;
+    });
+  }
+
+  /** Sets or replaces a user's password hash. */
+  async setPassword(userId: string, hash: string): Promise<void> {
+    await withLock(`${this.ns}:credentials`, async () => {
+      const snap = await this.snapshot(true);
+      const header = snap.headers[CREDENTIALS.name]?.length ? snap.headers[CREDENTIALS.name]! : headerOf(CREDENTIALS);
+      const existing = snap.credentials.find((c) => c.item.id === userId);
+      const row: Credential = { id: userId, hash, updatedAt: nowIso(), version: (existing?.item.version ?? 0) + 1 };
+      await this.commit([
+        existing
+          ? { type: "update", tab: CREDENTIALS.name, rowNumber: existing.rowNumber, row: encodeRow(CREDENTIALS, header, row) }
+          : { type: "append", tab: CREDENTIALS.name, rows: [encodeRow(CREDENTIALS, header, row)] },
+      ]);
+    });
+  }
+
+  /** Finds a user by e-mail (fresh read when missing from cache) or creates it. */
+  async findOrCreateUser(email: string, create: () => Omit<User, "id" | "version" | "createdAt" | "updatedAt">): Promise<User> {
+    const cached = (await this.snapshot()).users.find((u) => u.item.email === email);
+    if (cached) return cached.item;
+    return withLock(`${this.ns}:create-user`, async () => {
+      const snap = await this.snapshot(true);
+      const existing = snap.users.find((u) => u.item.email === email);
+      if (existing) return existing.item;
+      const now = nowIso();
+      const created: User = { ...create(), id: newId(), version: 1, createdAt: now, updatedAt: now };
+      const header = snap.headers[USERS.name]?.length ? snap.headers[USERS.name]! : headerOf(USERS);
+      await this.commit([{ type: "append", tab: USERS.name, rows: [encodeRow(USERS, header, created)] }]);
+      return created;
+    });
+  }
+
+  async saveSetting(key: string, value: unknown, actor: string): Promise<void> {
+    await withLock(`${this.ns}:settings`, async () => {
+      const snap = await this.snapshot(true);
+      const header = snap.headers[SETTINGS.name]?.length ? snap.headers[SETTINGS.name]! : headerOf(SETTINGS);
+      const row: SettingRow = { key, value, updatedAt: nowIso(), updatedBy: actor };
+      const existing = snap.settingRows.find((s) => s.item.key === key);
+      await this.commit([
+        existing
+          ? { type: "update", tab: SETTINGS.name, rowNumber: existing.rowNumber, row: encodeRow(SETTINGS, header, row) }
+          : { type: "append", tab: SETTINGS.name, rows: [encodeRow(SETTINGS, header, row)] },
+      ]);
+    });
+  }
+
+  async replaceDepartments(items: Department[]): Promise<void> {
+    await this.replace(DEPARTMENTS, items);
+  }
+
+  async replacePrograms(items: Program[]): Promise<void> {
+    await this.replace(PROGRAMS, items);
+  }
+
+  private async replace<T>(def: TableDef<T>, items: T[]): Promise<void> {
+    await withLock(`${this.ns}:${def.name}`, async () => {
+      const snap = await this.snapshot(true);
+      const header = snap.headers[def.name]?.length ? snap.headers[def.name]! : headerOf(def);
+      await this.commit([{ type: "replace", tab: def.name, rows: [header, ...items.map((i) => encodeRow(def, header, i))] }]);
+    });
+  }
+}

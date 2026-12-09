@@ -1,58 +1,119 @@
-# GRAFIS — Eskalasi Edition
+# DCM Workspace
 
-**GenBI Request and Flow Information System** · *From Request to Creation.*
+Request tracker for the DCM (Digital Creative Multimedia) division of GenBI Telkom University. Other divisions send design requests. The DCM team checks each brief, designs, gets approval, and publishes. Everyone who signs in sees the shared content calendar.
 
-Internal creative request, review and workflow management for GenBI Telkom University. Upgrade documentation v0.3, 9 December 2026. This is an incremental handoff for an existing running local project, not a replacement codebase.
+The app is a mobile-first PWA with a desktop layout. It runs on Cloudflare Pages and keeps its data in a Google Sheets spreadsheet.
 
-## Start here — apply to existing repository
+To put it online, follow [docs/SETUP.md](docs/SETUP.md).
 
-1. Preserve the working app and current git changes; take a safe snapshot/branch if appropriate. Extract this pack into the existing GRAFIS root. Replace old planning `PRD.md`, `SPEC.md`, `PROMPT.md`; add `DESIGN.md`, `docs/CONTENT_MATRIX_MAPPING.md`, `public/brand/` and optional `.agents/skills/`. **Merge** this README into your existing README rather than losing actual setup instructions. Do not replace AGENTS.md, PROJECT_STATUS.md, migrations, code, database or local credentials. The supplied status is already in your repo/attachment; use its latest version. Original workbook and DOCX should be local private ignored inputs if needed, not public assets or Git.
-2. Open same repo in VS Code/Codex. Send: “Read AGENTS.md, DESIGN.md, README.md, PRD.md, SPEC.md, PROMPT.md, PROJECT_STATUS.md and docs/CONTENT_MATRIX_MAPPING.md. Execute PROMPT.md as an incremental upgrade of the existing application. Preserve working code/data/security and verify before/after. Start now.”
-3. Verify actual commands and env from existing repo. Prior status reports Next.js 16.5.1, local Supabase/Docker, `npm run dev` at 127.0.0.1:3000, ignored `.local/accounts.json`. Do not copy secrets, reset database or passwords. Reported checks (prior, not rerun here): typecheck/lint/build pass, 20 tests incl 12 PostgreSQL subtests, 13 pgTAP assertions, 8 E2E tests. Production hosting, real Drive automation and official roster still pending. Do not present these prior results as current upgrade evidence.
+## How it works
 
-## Files
+### Roles
 
-| File | Purpose |
+- **Requester:** anyone who signs in with Google. Before the first request, they fill in name, department, and WhatsApp number. Requesters see their own requests and those of their department.
+- **Admin:** the DCM team. Admins see every request, move requests through the workflow, and manage users, rules, departments, programs, and imports. An admin can hold team roles (PIC, design, social media) and act as PIC for departments. A new request goes to its department's PIC.
+
+E-mails in the `ADMIN_EMAILS` secret get the Admin role at every sign-in. Admins can promote or block anyone else on **Pengguna dan peran**.
+
+### Workflow
+
+The statuses follow the "Flow Request Content" sheet of the Content Matrix:
+
+| Status | Shown as | What happens next |
+|---|---|---|
+| `submitted` | Menunggu cek brief | An admin accepts the brief, returns it, or rejects the request |
+| `needs_brief` | Brief perlu dilengkapi | The requester fixes the brief and sends it again |
+| `in_progress` | Sedang didesain | An admin sends the design |
+| `in_review` | Menunggu review | The requester or an admin approves it or asks for a revision |
+| `ready` | Siap tayang | An admin marks it as published |
+| `done` | Selesai | An admin can reopen it |
+| `rejected`, `cancelled` | Ditolak, Dibatalkan | An admin can reopen it |
+
+Upload-only requests skip design: accepting one moves it straight to `ready`. Every action lands in the request's history.
+
+### Rules
+
+The defaults come from the "Rules Request Content" sheet. Admins change them on **Pengaturan dan aturan**. Each rule runs in one of three modes: off, warn (the requester has to confirm before sending), or block (only admins can go past it).
+
+| Rule | Default |
 |---|---|
-| DESIGN.md | Mandatory design tokens, asset use, responsive Liquid Glass rules, screen composition, accessibility and visual QA |
-| PRD.md | v0.3 product delta in §0A plus preserved v0.2 functional baseline, new UAT-24–33 |
-| SPEC.md | v0.3 additive technical contract in §0A plus preserved baseline schema/commands/security/testing |
-| PROMPT.md | Execute actual upgrade, phased verification, no rebuild |
-| docs/CONTENT_MATRIX_MAPPING.md | Exact historical workbook fields/dropdowns/rules, ambiguity, candidate counts and migration gate |
-| public/brand/eskalasi-mascot.webp | Exact user-selected mascot asset, pale background retained |
-| public/brand/eskalasi-logo.webp | Supplied cabinet logo (not replacement for official GenBI/BI logos) |
-| .agents/skills/grafis-design-review/SKILL.md | Optional project-local design QA skill; read directly if discovery unavailable |
+| Lead time before the publish date | 7 workdays, warn |
+| Slides in a feed carousel | 7 at most, block |
+| Revisions | 2 for design and 2 for copywriting, block |
+| Last day for revisions | 2 days before publishing, warn |
+| Notice for live reports | 7 days ahead, warn |
+| Requests per department per week | 4, warn |
+| Escalation | Flags requests that wait 2 days or more |
 
-## Upgrade scope
+Admins also set holidays, whether Saturday counts as a workday, and service hours.
 
-- Visual: Celestial Liquid Glass, glass navigation and controls with readable solid content, supplied Eskalasi assets, existing Inter/Lucide, no AI slop. Use DESIGN.md as governing visual guide.
-- Product: workbook-aligned formats, proker, PJ Content/PJ Desain/PJ Sosmed responsibilities, versioned policy warnings, manual publication tracking and scoped calendar, advanced filters/remaining P0 controls. Retain DOCX-based brief, three roles, immutable revisions and complete review/owner approval, Supabase as source of truth, separate KPI and archive.
-- Historical rules are not automatically active Eskalasi rules. Default WARN/OFF for ambiguity; confirm lead-time anchor, weekly quota scope, Saturday working-day treatment, revision count relationship, roster/aliases and periods. No automatic production import, auto-posting, WA integration or fake Drive verification.
-- P1 after P0: private legacy XLSX dry-run with explicit mapping and approval; optional Sheets one-way reporting and annotations. Existing historical data cannot establish owner acceptance, original deadline or actual posting. No PII in seed data.
+## Stack
 
-## Optional Codex skills
+- React 19, React Router 8, and TanStack Query 5, built with Vite 8 and Tailwind CSS 4
+- API: Hono 5 on Cloudflare Pages Functions (`functions/api/[[path]].ts` hands every `/api` call to `server/app.ts`)
+- Data: Google Sheets API v4 through a service account. Local development uses Wrangler's KV store.
+- Sign-in: Google Identity Services. The server verifies Google's ID token and keeps the session in a signed HttpOnly cookie.
+- PWA: web manifest, plus a service worker that the build generates (`scripts/vite-sw.ts`)
+- Tests: Vitest
 
-The included local skill is a plain instruction file, not a VS Code extension or npm dependency. Place it at `.agents/skills/grafis-design-review/SKILL.md` (project root) and start a new Codex session if needed. Use `$grafis-design-review` if discovered; otherwise directly instruct Codex to read the file. Merge a short rule in existing AGENTS.md: before UI edits read DESIGN.md; before completion perform the design QA checklist. Official current plugin examples: OpenAI Build Web Apps (https://github.com/openai/plugins/tree/main/plugins/build-web-apps), relevant skills frontend-app-builder, frontend-testing-debugging, react-best-practices, supabase-best-practices. If available from Codex Plugins UI, install with user approval only; do not assume availability in every VS Code version. No need to install a third-party skill or new runtime packages to begin. Older openai/skills catalog is deprecated, prefer official current plugin. See https://developers.openai.com/plugins/build/skills and https://github.com/openai/skills. Existing Playwright tests remain primary verification; no extra package solely for design effect.
+## Run it locally
 
-## Inputs and boundaries
-
-This pack was prepared from existing v0.2 docs, one historical Word brief, current PROJECT_STATUS.md, supplied Content Matrix XLSX and user-provided logo/mascot. The source code and running repo were not available to this documentation pass. No actual implementation, migrations, test execution, production deployment, import or skill installation has been performed. Codex must inspect actual code, implement, verify and append evidence to PROJECT_STATUS.md. The pack excludes original private workbook/brief, secrets, personal data and demo accounts. Confirm organizational policy and roster; configure approved Drive/Supabase/SMTP/hosting and conduct human UAT before rollout. Use safe fallbacks and report unresolved issues. v0.3 §0A in PRD and SPEC supersedes earlier generic design, missing spreadsheet source and build-from-scratch assumptions; remaining v0.2 baseline retained.
-
-## Implemented local application — 9 December 2026
-
-The preceding sections are the supplied upgrade brief. Implementation evidence is now in [PROJECT_STATUS.md](PROJECT_STATUS.md), [Content Matrix implementation](docs/CONTENT_MATRIX_IMPLEMENTATION.md), [design QA](docs/DESIGN_QA.md) and [UAT](docs/UAT.md). Actual setup/production bootstrap instructions are preserved in [docs/SETUP.md](docs/SETUP.md); integration limits remain in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
-
-For the existing populated local environment, use the existing `.env.local` and accounts, and apply migrations without resetting:
+You need Node.js 22.22 or newer.
 
 ```powershell
-npm ci
-npm run db:start
-npx supabase migration up --local
+npm install
+```
+
+```powershell
 npm run dev
 ```
 
-Open http://127.0.0.1:3000/login. For the production build locally, run `npm run build` followed by `npm start`. Docker/Supabase must also be running. Do not run seed/reset/password repair for an ordinary upgrade. Clean disposable first-time setup and production invitations are documented in SETUP.md. Credentials, original workbook/brief and local screenshots stay ignored.
+Open <http://localhost:5173>. The first run creates `.dev.vars` with a random session secret and the local login turned on. Open **Login lokal untuk pengujian**, type any e-mail, and pick a role. Data stays in `.wrangler/state` until you delete that folder.
 
-For browser checks beside an existing app server, build first, keep port 3000 available for the configured invitation redirect, then run `$env:GRAFIS_TEST_PORT='3100'; npm run test:e2e`. The runner owns port 3100 and stops its server afterward. `npx tsx scripts/verify-quota-race.ts` uses a uniquely named disposable database in the local `supabase_db_grafis` container for the concurrent hard-quota check.
+`npm run dev` starts Vite on port 5173 for the app and Wrangler on port 8788 for the API. Vite forwards `/api` to Wrangler.
 
-Git is prepared on branch `main` with local author name `asricky` and origin `https://github.com/Asricky/Grafis.git`. GitHub authentication was verified as Asricky. No remote push or public hosting is implied. After reviewing the local commit, publish using `git push -u origin main` when ready. Committing source does not provision Supabase/SMTP/Drive or deploy a public website.
+To try Google sign-in and a real spreadsheet on your computer, see [Part 2 of the setup guide](docs/SETUP.md#part-2-try-it-locally-optional).
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the app and the API with local storage |
+| `npm run build` | Builds the app into `dist` |
+| `npm run preview` | Builds, then serves `dist` and the API with Wrangler on port 8788 |
+| `npm run typecheck` | Checks the types of the app and the API |
+| `npm test` | Runs the unit and API tests |
+| `npm run icons` | Regenerates the PWA icons from `brand-src/eskalasi-logo.png` |
+| `npm run deploy` | Builds and uploads to the `dcmworkspace` Pages project as production |
+
+## Project layout
+
+```text
+src/        React app: pages, components, hooks, and the XLSX reader
+server/     API: routes (app.ts), sessions, Google clients, storage
+shared/     Code both sides use: types, workflow, rules, dates, Content Matrix importer
+functions/  Cloudflare Pages entry point for /api
+public/     Static files: manifest, security headers, brand images, icons
+scripts/    Dev runner, icon generator, service worker plugin
+tests/      Vitest suites, with made-up data only
+docs/       Setup guide
+```
+
+## Data
+
+The database spreadsheet holds one tab per table. The app creates missing tabs and header columns by itself.
+
+| Tab | Contents |
+|---|---|
+| `users` | Accounts, roles, team roles, department, WhatsApp number |
+| `requests` | Brief, schedule, status, revision counts, results |
+| `activity` | Every action taken on a request |
+| `departments` | Departments and the other names they go by |
+| `programs` | Programs (proker) and their department |
+| `settings` | Rules and organization settings, stored as JSON |
+
+Each row carries a `version` number. When two people edit the same request, the second save fails with a conflict and asks for a reload instead of overwriting the first.
+
+Request codes look like `DCM-2612-001`: the year, the month, and a counter that restarts each month.
+
+The Content Matrix import runs in the browser. The admin uploads an `.xlsx` file, or the API fetches the spreadsheet with the service account and passes Google's reply through untouched. Either way, the browser does the parsing, which keeps the API within the CPU limit of Cloudflare's free plan.

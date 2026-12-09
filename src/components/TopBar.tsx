@@ -1,0 +1,40 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router";
+import { useSession } from "../app/session";
+import { NotificationBell } from "./Notifications";
+import { Avatar, cx } from "./ui";
+
+/**
+ * Header for the four tab pages, after the reference: on Home your photo and a greeting; on the
+ * other tabs the page title, condensed and uppercase. Round white buttons sit top right, with the
+ * bell last, so it is in the same place on a phone and on a laptop.
+ */
+export function TopBar({ title, subtitle, action, className }: { title?: ReactNode; subtitle?: ReactNode; action?: ReactNode; className?: string }) {
+  const { me } = useSession();
+  const name = me.name || me.email;
+  const first = name.split(/\s+/)[0] || name;
+  return (
+    <header className={cx("mb-6 flex min-h-12 items-center gap-3", className)}>
+      {title === undefined ? (
+        <>
+          <Link to="/profile" viewTransition aria-label="Buka akun" title="Akun" className="press shrink-0 rounded-full">
+            <Avatar name={name} src={me.avatarUrl} size={44} />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-title font-medium text-ink-soft lg:text-h2">
+              Halo, <span className="font-semibold text-ink">{first}</span>!
+            </h1>
+            {me.department && <p className="truncate font-mono text-label text-muted">{me.department}</p>}
+          </div>
+        </>
+      ) : (
+        <div className="min-w-0 flex-1">
+          <h1 className="title-page truncate">{title}</h1>
+          {subtitle && <p className="mt-1 truncate text-meta text-muted">{subtitle}</p>}
+        </div>
+      )}
+      {action}
+      <NotificationBell />
+    </header>
+  );
+}

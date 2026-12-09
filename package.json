@@ -1,51 +1,52 @@
 {
-  "name": "grafis",
-  "version": "0.2.0",
+  "name": "dcm-workspace",
   "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Request tracker for the GenBI Telkom University DCM division. Vite SPA + Cloudflare Pages Functions + Google Sheets.",
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1",
-    "build": "next build",
-    "start": "next start --hostname 127.0.0.1",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
-    "test": "tsx --test tests/*.test.ts",
-    "test:e2e": "playwright test",
-    "test:db": "supabase test db",
-    "db:start": "supabase start",
-    "db:reset": "supabase db reset",
-    "seed": "tsx --env-file=.env.local scripts/seed-demo.ts",
-    "bootstrap": "tsx --env-file=.env.local scripts/bootstrap-superadmins.ts"
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite",
+    "dev:api": "wrangler pages dev .wrangler/dev-public --port 8788 --kv DEV_DB --show-interactive-dev-session=false",
+    "build": "vite build",
+    "preview": "vite build && wrangler pages dev dist --port 8788 --kv DEV_DB",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
+    "test": "vitest run",
+    "icons": "node scripts/make-icons.mjs",
+    "cf-types": "wrangler types --include-runtime=true",
+    "deploy": "vite build && wrangler pages deploy dist --project-name dcmworkspace --branch main"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.3.1",
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.120.0",
-    "@tailwindcss/postcss": "^4.3.5",
-    "@tiptap/extension-link": "^3.35.2",
-    "@tiptap/react": "^3.35.2",
-    "@tiptap/starter-kit": "^3.35.2",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/dm-mono": "^5.3.1",
+    "@tanstack/react-query": "^5.108.7",
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.4",
+    "hono": "^5.0.0",
     "lucide-react": "^1.89.0",
-    "next": "^16.5.1",
-    "pdf-lib": "^1.17.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwindcss": "^4.3.5",
+    "react-router": "^8.5.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.2",
-    "@playwright/test": "^1.65.2",
-    "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "eslint": "^9.39.5",
-    "eslint-config-next": "^16.5.1",
-    "prettier": "^3.10.2",
-    "supabase": "^3.5.0",
-    "tsx": "^4.23.15",
-    "typescript": "^6.0.3"
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "sharp": "^0.35.6",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.1"
   },
-  "type": "module"
+  "engines": {
+    "node": ">=22.22"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261207.1": true
+  }
 }
