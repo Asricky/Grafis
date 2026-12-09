@@ -81,7 +81,7 @@ function Mark({ children, className }: { children: ReactNode; className?: string
 
 function ListSkeleton({ rows = 2 }: { rows?: number }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-busy aria-label="Memuat request">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" aria-busy aria-label="Memuat request">
       {Array.from({ length: rows }, (_, i) => (
         <RequestCardSkeleton key={i} />
       ))}
@@ -163,8 +163,8 @@ function PjHome() {
 
   return (
     <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-6">
-      <div className="min-w-0 space-y-4">
-        <TopBar className="mb-2" action={<HeaderSearch placeholder="Cari judul atau kode" />} />
+      <div className="min-w-0 space-y-5">
+        <TopBar tight action={<HeaderSearch placeholder="Cari judul atau kode" />} />
 
         {!approved && (
           <Notice tone="amber" title="Akunmu menunggu persetujuan admin DCM">
@@ -255,7 +255,7 @@ function PjHome() {
               </EmptyState>
             </Card>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {recent.map((r) => (
                 <RequestCard key={r.id} req={r} today={today} />
               ))}
@@ -368,8 +368,8 @@ function AdminHome() {
 
   return (
     <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-6">
-      <div className="min-w-0 space-y-4">
-        <TopBar className="mb-2" action={<HeaderSearch placeholder="Cari judul atau kode" />} />
+      <div className="min-w-0 space-y-5">
+        <TopBar tight action={<HeaderSearch placeholder="Cari judul atau kode" />} />
         {!!pendingUsers && (
           <Notice tone="amber" title={`${pendingUsers} akun baru menunggu persetujuan`}>
             <p>Sampai disetujui, mereka hanya melihat request miliknya sendiri.</p>
@@ -404,7 +404,7 @@ function AdminHome() {
         {attention.length > 0 && (
           <section className="pt-3" aria-labelledby="home-attention">
             <SectionTitle id="home-attention" title="Perlu perhatian" action={attention.length > 2 && <SectionLink to="/requests?status=attention">Lihat semua</SectionLink>} />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {attention.slice(0, 2).map((r) => (
                 <RequestCard key={r.id} req={r} today={today} policy={policy} showRequester />
               ))}
@@ -421,7 +421,7 @@ function AdminHome() {
               Belum ada tugas untukmu. Atur peran tim kamu (PIC, desainer, sosmed) di menu Pengguna.
             </p>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {tasks.slice(0, 2).map((r) => (
                 <RequestCard key={r.id} req={r} today={today} policy={policy} showRequester />
               ))}
@@ -430,7 +430,7 @@ function AdminHome() {
         </section>
       </div>
 
-      <aside className="mt-4 min-w-0 space-y-4 xl:mt-[76px]">
+      <aside className="mt-5 min-w-0 space-y-5 xl:mt-[76px]">
         <div className="hidden xl:block">
           <AdminFocus items={items} today={today} pending={all.isPending} />
         </div>

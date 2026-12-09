@@ -230,7 +230,7 @@ export function Shell() {
       <SideRail items={items} isAdmin={isAdmin} />
       {/* From lg up the rail takes the left 100px; the page is centred in what is left. */}
       <div className="lg:pl-[100px]">
-        <main id="main" className="mx-auto w-full max-w-[1180px] px-4 pt-[calc(env(safe-area-inset-top)+16px)] safe-bottom sm:px-6 lg:px-8 lg:pt-8">
+        <main id="main" className="mx-auto w-full max-w-[1180px] px-5 pt-[calc(env(safe-area-inset-top)+16px)] safe-bottom sm:px-6 lg:px-8 lg:pt-8">
           {/* With View Transitions the browser animates the swap; without them the page rises in. */}
           <div key={pathname} className={supportsViewTransitions ? undefined : "animate-page-in"}>
             <Outlet />

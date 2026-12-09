@@ -1,19 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { ChevronLeft } from "lucide-react";
 import { canGoBack } from "../lib/transitions";
+import { useScrolled } from "../lib/useScrolled";
 import { cx, IconButton } from "./ui";
-
-function useScrolled(threshold = 8) {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const on = () => setScrolled(window.scrollY > threshold);
-    on();
-    window.addEventListener("scroll", on, { passive: true });
-    return () => window.removeEventListener("scroll", on);
-  }, [threshold]);
-  return scrolled;
-}
 
 /**
  * Title row for inner pages, after the reference detail screen: a round back button,
@@ -38,11 +28,11 @@ export function PageHeader({
   return (
     <header
       className={cx(
-        "sticky top-0 z-30 -mx-4 -mt-[calc(env(safe-area-inset-top)+16px)] mb-4 flex items-center gap-3 border-b px-4 pt-[calc(env(safe-area-inset-top)+8px)] pb-2 transition-colors duration-200 sm:-mx-6 sm:px-6",
-        "lg:static lg:mx-0 lg:mt-0 lg:mb-6 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-filter-none",
-        scrolled ? "glass border-line" : "border-transparent",
+        "sticky top-0 z-30 -mx-5 -mt-[calc(env(safe-area-inset-top)+16px)] header-fade mb-5 flex items-center gap-3 px-5 pt-[calc(env(safe-area-inset-top)+8px)] pb-2 sm:-mx-6 sm:px-6",
+        "lg:static lg:mx-0 lg:mt-0 lg:mb-6 lg:px-0 lg:py-0",
         className,
       )}
+      data-scrolled={scrolled || undefined}
     >
       {back && (
         <IconButton

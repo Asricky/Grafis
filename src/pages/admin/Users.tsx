@@ -312,10 +312,10 @@ function UsersPage() {
           </Button>
         }
       />
-      <Notice tone="cobalt" className="mb-4">
+      <Notice tone="cobalt" className="mb-5">
         PJ mendaftar sendiri dengan nama dan kata sandi atau dengan Google. Akun baru hanya melihat request miliknya sampai kamu menyetujuinya di sini. Untuk anggota tim, ubah perannya ke Admin DCM lalu atur tugasnya sebagai PIC, desainer, atau sosmed.
       </Notice>
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
         <label className="flex h-12 w-full min-w-0 shrink-0 items-center gap-3 rounded-full bg-surface px-4 ring-1 ring-line transition-shadow duration-200 focus-within:ring-2 focus-within:ring-orbit sm:flex-1">
           <Search className="size-5 shrink-0 text-muted" aria-hidden />
           <span className="sr-only">Cari pengguna</span>
@@ -350,7 +350,7 @@ function UsersPage() {
           </EmptyState>
         </Card>
       ) : (
-        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {list.map((u) => (
             <li key={u.id}>
               <button type="button" onClick={() => setEditing(u)} className="card press-card flex w-full items-center gap-3 p-4 text-left">

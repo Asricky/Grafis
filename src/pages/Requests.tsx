@@ -173,7 +173,7 @@ export default function Requests() {
     <div>
       <TopBar title={isAdmin ? "Antrean" : "Request"} subtitle={isAdmin ? "Semua request dari semua divisi" : "Brief dan desain yang kamu ajukan"} />
 
-      <div className="space-y-3">
+      <div className="space-y-4">
         <div className="flex items-center gap-2">
           <SearchBox value={q} onChange={(v) => set({ q: v })} />
           {isAdmin && (
@@ -244,12 +244,12 @@ export default function Requests() {
 
       <div className="mt-5">
         {scope === "department" && me.status === "pending" && (
-          <Notice tone="amber" title="Menunggu persetujuan admin DCM" className="mb-4">
+          <Notice tone="amber" title="Menunggu persetujuan admin DCM" className="mb-5">
             Request divisi {me.department} muncul di sini setelah admin DCM menyetujui akunmu. Sementara itu, yang tampil hanya request milikmu.
           </Notice>
         )}
         {query.isPending ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2" aria-busy aria-label="Memuat request">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2" aria-busy aria-label="Memuat request">
             {Array.from({ length: 4 }, (_, i) => (
               <RequestCardSkeleton key={i} />
             ))}
@@ -294,7 +294,7 @@ export default function Requests() {
           </Card>
         ) : (
           <>
-            <div className={cx("grid grid-cols-1 gap-3 md:grid-cols-2", isAdmin && "lg:hidden")}>
+            <div className={cx("grid grid-cols-1 gap-4 md:grid-cols-2", isAdmin && "lg:hidden")}>
               {shown.map((r) => (
                 <RequestCard key={r.id} req={r} today={today} policy={isAdmin ? policy : undefined} showRequester={isAdmin || scope === "department"} />
               ))}
