@@ -28,7 +28,7 @@ export function PageHeader({
   return (
     <header
       className={cx(
-        "sticky top-0 z-30 -mx-5 -mt-[calc(env(safe-area-inset-top)+16px)] header-fade mb-5 flex items-center gap-3 px-5 pt-[calc(env(safe-area-inset-top)+8px)] pb-2 sm:-mx-6 sm:px-6",
+        "sticky top-0 z-30 -mx-5 -mt-[calc(env(safe-area-inset-top)+16px)] header-fade mb-5 flex items-center gap-3 px-5 pt-[calc(env(safe-area-inset-top)+20px)] pb-2 sm:-mx-6 sm:px-6",
         "lg:static lg:mx-0 lg:mt-0 lg:mb-6 lg:px-0 lg:py-0",
         className,
       )}
