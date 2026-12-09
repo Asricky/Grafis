@@ -1,0 +1,643 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (mint #8DEAB4 to blue #0065FF, by request) · redesign: full
+ * paper: #141719 night, #eef2f1 day · accent: #8dEAB4 night, #0065ff day · display: Barlow Condensed 600/700 · body: Plus Jakarta Sans Variable · data: DM Mono
+ * nav: a dark pill tab bar with a mint tile on the current tab under 1024px, a dark side rail from 1024px · footer: none, app shell · hero: none, app screen
+ * signature: solid colour blocks with condensed uppercase titles, after the user's hospitality dashboard reference, in the brand gradient's colours
+ * axes: dark/condensed-display/cool · posture: bold blocks · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: H, uppercase condensed titles shout if every heading uses them, so only page and block titles do */
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource/barlow-condensed/latin-600.css";
+@import "@fontsource/barlow-condensed/latin-700.css";
+@import "@fontsource/dm-mono/latin-400.css";
+@import "@fontsource/dm-mono/latin-500.css";
+
+/*
+ * Design tokens. The brand is a gradient from mint #8DEAB4 to blue #0065FF. Neither end carries
+ * every text colour: white passes on the blue (4.9:1) and fails on the mint, near-black passes on
+ * the mint (14:1). So blocks are solid, each with its own ink, and the gradient itself only
+ * appears where no text sits on it (meters, the brand mark, the current chart column), plus a
+ * faint wash behind every page that text stays readable on.
+ */
+@theme {
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "Arial Narrow", ui-sans-serif, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --color-brand-mint: #8deab4;
+  --color-brand-blue: #0065ff;
+
+  /* Solid blocks. Each pairs with the ink after it. */
+  --color-block-blue: #0065ff;
+  --color-block-mint: #8deab4;
+  --color-block-sky: #a9d4ff;
+  --color-block-mist: #d6e4de;
+  --color-block-amber: #ffcb52;
+  --color-block-ink: #0e1113;
+  --color-on-blue: #ffffff;
+  --color-on-block: #0b1418;
+
+  --color-mist: #eef2f1;
+  --color-ice: #e3eeff;
+  --color-ice-strong: #cbdeff;
+  --color-orbit: #0058e0;
+  --color-orbit-deep: #0047b8;
+  --color-sky: #a9d4ff;
+  --color-ink: #111518;
+  --color-ink-soft: #343b40;
+  --color-muted: #545e64;
+  --color-line: #e2e7e6;
+  --color-line-strong: #c9d1cf;
+  --color-scrim: rgb(10 13 15 / 0.5);
+  --color-skeleton: #e4eae8;
+  --color-skeleton-shine: rgb(255 255 255 / 0.75);
+  --color-glass: rgb(238 242 241 / 0.86);
+  /* The tab bar and rail: dark in both themes, as in the reference. */
+  --color-glass-dark: rgb(14 17 19 / 0.84);
+  --color-halo: rgb(0 101 255 / 0.2);
+  --color-fab-glow: rgb(0 101 255 / 0.45);
+  --color-alert: #ff5a4f;
+
+  --color-mint: #0b7a4a;
+  --color-mint-soft: #d9f6e5;
+  --color-amber: #8a5a00;
+  --color-amber-soft: #fff1cc;
+  --color-coral: #c4302b;
+  --color-coral-soft: #fde3e0;
+  --color-teal: #0058e0;
+  --color-teal-soft: #e3eeff;
+  --color-slate: #475158;
+  --color-slate-soft: #e6ecea;
+  --color-gray-soft: #e9eeec;
+
+  /* What components paint with, so a theme block can swap the whole set at once. */
+  --color-surface: #ffffff;
+  /* Hover on a surface: a shade darker by day, a step lighter at night (never the page colour). */
+  --color-surface-hover: #f2f5f4;
+  /* Surfaces that float over content (sheets, toasts, the action bar): always opaque. */
+  --color-raised: #ffffff;
+  --color-knob: #ffffff;
+  /* The track of a switch that is on; its knob is always white. */
+  --color-switch: #0065ff;
+  --color-accent: #0065ff;
+  --color-accent-hover: #0052d4;
+  --color-on-accent: #ffffff;
+  /* The pill and circle controls of the reference: white by day, white at night too. */
+  --color-chip: #ffffff;
+  --color-on-chip: #111518;
+
+  /* The focal card on Home and what sits on it. */
+  --color-featured: #0065ff;
+  --color-featured-deep: #0052d4;
+  --color-featured-ink: #0047b8;
+
+  /* Kept for the few places that still draw the old outline. */
+  --color-flare-violet: #0065ff;
+  --color-flare-magenta: #3d8cff;
+  --color-flare-peach: #8deab4;
+  --color-flare-amber: #8deab4;
+
+  /* Type: one family, a fixed scale near 1.15. Inputs stay at 16px so iOS never zooms. */
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-meta: 13px;
+  --text-meta--line-height: 18px;
+  --text-body: 15px;
+  --text-body--line-height: 22px;
+  --text-title: 17px;
+  --text-title--line-height: 24px;
+  --text-h2: 20px;
+  --text-h2--line-height: 26px;
+  --text-h1: 24px;
+  --text-h1--line-height: 30px;
+  --text-display: 44px;
+  --text-display--line-height: 46px;
+  --text-display-lg: 60px;
+  --text-display-lg--line-height: 62px;
+  /* Condensed uppercase titles (font-display): blocks, then pages. */
+  --text-block: 28px;
+  --text-block--line-height: 28px;
+  --text-page: 40px;
+  --text-page--line-height: 38px;
+  --text-page-lg: 56px;
+  --text-page-lg--line-height: 52px;
+
+  /* Radius follows the object: blocks 28, fields and tiles 18, tags 8, sheets 32, controls round. */
+  --radius-card: 28px;
+  --radius-tile: 18px;
+  --radius-tag: 8px;
+  --radius-sheet: 32px;
+
+  /* Shadow marks elevation only: cards sit almost flat, floating chrome lifts. */
+  --shadow-card: 0 1px 2px rgb(14 23 38 / 0.03);
+  --shadow-raised: 0 10px 24px -14px rgb(14 23 38 / 0.22), 0 1px 2px rgb(14 23 38 / 0.04);
+  --shadow-float: 0 16px 36px -16px rgb(14 23 38 / 0.28), 0 2px 6px rgb(14 23 38 / 0.06);
+  --shadow-nav: 0 -10px 30px -18px rgb(14 23 38 / 0.22);
+  --shadow-fab: 0 10px 22px -8px var(--color-fab-glow);
+  --shadow-knob: 0 2px 6px rgb(14 23 38 / 0.16);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-page: 260ms;
+
+  --animate-fade-in: fade-in var(--dur-short) ease-out backwards;
+  --animate-fade-out: fade-out 200ms ease-in both;
+  --animate-rise-in: rise-in var(--dur-short) var(--ease-out-soft) backwards;
+  --animate-page-in: rise-in var(--dur-page) var(--ease-out-soft) backwards;
+  --animate-sheet-up: sheet-up 320ms var(--ease-out-soft) backwards;
+  --animate-sheet-down: sheet-down var(--dur-short) ease-in both;
+  --animate-pop-in: pop-in var(--dur-short) var(--ease-out-soft) backwards;
+  --animate-pop-out: pop-out 160ms ease-in both;
+  --animate-toast-in: toast-in 280ms var(--ease-spring) backwards;
+  --animate-dot-in: dot-in 300ms var(--ease-spring) backwards;
+  --animate-grow-x: grow-x 600ms var(--ease-out-soft) backwards;
+  --animate-grow-y: grow-y 600ms var(--ease-out-soft) backwards;
+  --animate-reveal-x: reveal-x 1200ms var(--ease-out-soft) backwards;
+  --animate-slide-from-right: slide-from-right var(--dur-short) var(--ease-out-soft) backwards;
+  --animate-slide-from-left: slide-from-left var(--dur-short) var(--ease-out-soft) backwards;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+  }
+  @keyframes fade-out {
+    to { opacity: 0; }
+  }
+  @keyframes rise-in {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+  @keyframes sheet-up {
+    from { transform: translateY(100%); }
+  }
+  @keyframes sheet-down {
+    to { transform: translateY(100%); }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  }
+  @keyframes pop-out {
+    to { opacity: 0; transform: translateY(6px) scale(0.98); }
+  }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(-14px) scale(0.96); }
+  }
+  @keyframes dot-in {
+    from { transform: scale(0); }
+  }
+  @keyframes grow-x {
+    from { transform: scaleX(0); }
+  }
+  @keyframes grow-y {
+    from { transform: scaleY(0); }
+  }
+  /* Uncovers an element from left to right, so a line seems to draw itself in. */
+  @keyframes reveal-x {
+    from { clip-path: inset(0 100% 0 0); }
+  }
+  @keyframes slide-from-right {
+    from { opacity: 0; transform: translateX(24px); }
+  }
+  @keyframes slide-from-left {
+    from { opacity: 0; transform: translateX(-24px); }
+  }
+}
+
+@keyframes shimmer {
+  to { transform: translateX(100%); }
+}
+
+/*
+ * Night: charcoal, the default. `theme-boot.js` puts this class on <html> before the first paint
+ * unless the user picked the light theme in Akun; sign-in screens always use it. Text tokens are
+ * checked against the lightest surface (#2a2f33): ink 14:1, ink-soft 10:1, muted 5.4:1, mint 10:1.
+ */
+:root {
+  color-scheme: light;
+  --card-fill: var(--color-surface);
+  --card-shadow: var(--shadow-card);
+  /*
+   * The brand gradient behind every page: mint from the top left, blue from the bottom right.
+   * Muted text keeps 4.7:1 or more anywhere on it; that is why light muted is #545e64.
+   */
+  --page-wash:
+    radial-gradient(75% 60% at 0% 0%, rgb(141 234 180 / 0.5), transparent 70%),
+    radial-gradient(70% 60% at 100% 100%, rgb(0 101 255 / 0.14), transparent 70%);
+}
+
+.theme-night {
+  color-scheme: dark;
+  /* Quieter on charcoal; muted text keeps 4.8:1 or more on it. */
+  --page-wash:
+    radial-gradient(75% 60% at 0% 0%, rgb(141 234 180 / 0.13), transparent 70%),
+    radial-gradient(70% 60% at 100% 100%, rgb(0 101 255 / 0.3), transparent 70%);
+  --color-featured: #0065ff;
+  --color-featured-deep: #0052d4;
+  --color-featured-ink: #0b1418;
+  --color-mist: #141719;
+  --color-surface: #202427;
+  --color-surface-hover: #2a2f33;
+  --color-raised: #23282c;
+  --color-switch: #0065ff;
+  --color-knob: #ffffff;
+  --color-gray-soft: rgb(255 255 255 / 0.07);
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-line-strong: rgb(255 255 255 / 0.16);
+  --color-ink: #f3f5f4;
+  --color-ink-soft: #d2d8d6;
+  --color-muted: #9ba5a9;
+  --color-accent: #8deab4;
+  --color-accent-hover: #a8f0c6;
+  --color-on-accent: #0b1418;
+  --color-chip: #ffffff;
+  --color-on-chip: #111518;
+  --color-orbit: #8deab4;
+  --color-orbit-deep: #b5f2cf;
+  --color-ice: rgb(141 234 180 / 0.12);
+  --color-ice-strong: rgb(141 234 180 / 0.22);
+  --color-skeleton: rgb(255 255 255 / 0.06);
+  --color-skeleton-shine: rgb(255 255 255 / 0.06);
+  --color-glass: rgb(20 23 25 / 0.82);
+  --color-glass-dark: rgb(8 10 11 / 0.8);
+  --color-scrim: rgb(4 6 7 / 0.66);
+  --color-halo: rgb(141 234 180 / 0.2);
+  --color-fab-glow: rgb(141 234 180 / 0.3);
+  --color-slate: #c4ccc9;
+  --color-slate-soft: rgb(255 255 255 / 0.08);
+  --color-amber: #ffcb52;
+  --color-amber-soft: rgb(255 203 82 / 0.14);
+  --color-coral: #ff8f87;
+  --color-coral-soft: rgb(255 120 110 / 0.15);
+  --color-mint: #8deab4;
+  --color-mint-soft: rgb(141 234 180 / 0.14);
+  --color-teal: #a9d4ff;
+  --color-teal-soft: rgb(169 212 255 / 0.14);
+  --card-fill: var(--color-surface);
+  --card-shadow: none;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+    scroll-padding-top: 88px;
+  }
+  body {
+    @apply bg-mist font-sans text-ink antialiased;
+    overflow-x: clip;
+    font-size: 15px;
+    line-height: 1.5;
+    min-height: 100dvh;
+  }
+  /* Fixed behind the content, so the wash stays put while the page scrolls over it. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--page-wash);
+  }
+  ::selection {
+    background: var(--color-ice-strong);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-orbit);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"],
+  select:not(:disabled),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+    min-width: 0;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* Content surface: white on the canvas, a hairline and a whisper of shadow. */
+  .card {
+    background: var(--card-fill);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--card-shadow);
+  }
+
+  /* Frosted chrome that content scrolls under: a scrolled page header, the bottom action bar. */
+  .glass {
+    background: var(--color-glass);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+  }
+  /* The tab bar and the rail: dark frosted glass in both themes. */
+  .glass-dark {
+    background: var(--color-glass-dark);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    backdrop-filter: blur(24px) saturate(160%);
+  }
+
+  /* The one place an old outline is still drawn: the bell when something new happened. */
+  .flare-ring {
+    --flare-fill: var(--color-surface);
+    border: 2px solid transparent;
+    background:
+      linear-gradient(var(--flare-fill), var(--flare-fill)) padding-box,
+      linear-gradient(135deg, var(--color-brand-mint), var(--color-brand-blue)) border-box;
+  }
+
+  /*
+   * Solid blocks, after the reference's coral, periwinkle, sky and sage cards, in the brand's
+   * colours. `--block-muted` is the second text colour on each: on the blue it stays white,
+   * because anything dimmer drops under 4.5:1.
+   */
+  .block-blue {
+    background: var(--color-block-blue);
+    color: var(--color-on-blue);
+    --block-muted: #ffffff;
+    --block-chip: rgb(255 255 255 / 0.16);
+    --block-line: rgb(255 255 255 / 0.28);
+  }
+  .block-mint,
+  .block-sky,
+  .block-mist,
+  .block-amber {
+    color: var(--color-on-block);
+    --block-muted: rgb(11 20 24 / 0.74);
+    --block-chip: rgb(11 20 24 / 0.09);
+    --block-line: rgb(11 20 24 / 0.16);
+  }
+  .block-mint {
+    background: var(--color-block-mint);
+  }
+  .block-sky {
+    background: var(--color-block-sky);
+  }
+  .block-mist {
+    background: var(--color-block-mist);
+  }
+  .block-amber {
+    background: var(--color-block-amber);
+  }
+  .block-ink {
+    background: var(--color-block-ink);
+    color: #ffffff;
+    --block-muted: #b9c2c5;
+    --block-chip: rgb(255 255 255 / 0.1);
+    --block-line: rgb(255 255 255 / 0.12);
+  }
+  /* The focal card on Home. */
+  .featured {
+    background: var(--color-block-blue);
+    color: var(--color-on-blue);
+    --block-muted: #ffffff;
+    --block-chip: rgb(255 255 255 / 0.16);
+    --block-line: rgb(255 255 255 / 0.28);
+  }
+
+  /*
+   * Dropdown menus stay white in both themes, after the reference menu and like the white chips
+   * that open them: the light theme's own ink, a soft blue row under the pointer, a blue check.
+   */
+  .menu-panel {
+    --color-raised: #ffffff;
+    --color-ink: #111518;
+    --color-ink-soft: #343b40;
+    --color-muted: #545e64;
+    --color-line: #e2e7e6;
+    --color-ice: #e3eeff;
+    --color-orbit-deep: #0047b8;
+    color-scheme: light;
+  }
+
+  /* The brand gradient, for surfaces without text: meters, the brand tile, the current column. */
+  .bg-brand {
+    background-image: linear-gradient(135deg, var(--color-brand-mint), var(--color-brand-blue));
+  }
+  .bg-brand-x {
+    background-image: linear-gradient(90deg, var(--color-brand-mint), var(--color-brand-blue));
+  }
+  .bg-brand-y {
+    background-image: linear-gradient(0deg, var(--color-brand-blue), var(--color-brand-mint));
+  }
+
+  /* The reference's hatching on the empty part of a bar or a future day. */
+  .hatch {
+    background-image: repeating-linear-gradient(135deg, currentColor 0 1.5px, transparent 1.5px 6px);
+  }
+
+  /* Condensed uppercase titles. Only page and block titles use them, so they keep their weight. */
+  .title-page,
+  .title-block {
+    font-family: var(--font-display);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0;
+    text-wrap: balance;
+  }
+  .title-page {
+    font-size: var(--text-page);
+    line-height: var(--text-page--line-height);
+  }
+  .title-block {
+    font-size: var(--text-block);
+    line-height: var(--text-block--line-height);
+  }
+  @media (min-width: 1024px) {
+    .title-page {
+      font-size: var(--text-page-lg);
+      line-height: var(--text-page-lg--line-height);
+    }
+  }
+
+  /* Skeletons shimmer three times, then rest, so nothing moves for more than five seconds. */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--color-skeleton);
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, var(--color-skeleton-shine), transparent);
+    animation: shimmer 1.4s var(--ease-out-soft) 3;
+  }
+
+  /* Press feedback: transform only, so it never shifts layout. */
+  .press {
+    transition:
+      transform var(--dur-micro) var(--ease-out-soft),
+      background-color var(--dur-short) ease,
+      border-color var(--dur-short) ease,
+      color var(--dur-short) ease,
+      box-shadow var(--dur-short) ease,
+      opacity var(--dur-short) ease;
+  }
+  .press:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(0.96);
+  }
+  .press-card {
+    transition:
+      transform var(--dur-micro) var(--ease-out-soft),
+      border-color var(--dur-short) ease,
+      box-shadow var(--dur-short) ease;
+  }
+  .press-card:active {
+    transform: scale(0.985);
+  }
+  @media (hover: hover) {
+    .press-card:hover {
+      border-color: var(--color-ice-strong);
+      box-shadow: var(--shadow-raised);
+    }
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Horizontal rail that snaps card by card under a thumb. */
+  .rail {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 16px;
+    scrollbar-width: none;
+  }
+  .rail::-webkit-scrollbar {
+    display: none;
+  }
+  .rail > * {
+    scroll-snap-align: start;
+  }
+
+  /* Room for the tab bar (64px plus the home indicator) or a bottom action bar. */
+  .safe-bottom {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 104px);
+  }
+  @media (min-width: 1024px) {
+    .safe-bottom {
+      padding-bottom: 48px;
+    }
+  }
+}
+
+/* Chrome that stays put while the page under it changes. */
+.vt-bottom-nav {
+  view-transition-name: bottom-nav;
+}
+.vt-side-rail {
+  view-transition-name: side-rail;
+}
+.vt-action-bar {
+  view-transition-name: action-bar;
+}
+
+/*
+ * Page transitions (View Transitions API, started by React Router). `data-nav` on <html> says
+ * which way the user moved: deeper slides in from the right, back slides in from the left,
+ * switching tabs cross-fades. Browsers without the API just swap the page.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: var(--dur-page);
+    animation-timing-function: var(--ease-out-soft);
+  }
+  html[data-nav="forward"]::view-transition-old(root) {
+    animation-name: vt-out-left;
+  }
+  html[data-nav="forward"]::view-transition-new(root) {
+    animation-name: vt-in-right;
+  }
+  html[data-nav="back"]::view-transition-old(root) {
+    animation-name: vt-out-right;
+  }
+  html[data-nav="back"]::view-transition-new(root) {
+    animation-name: vt-in-left;
+  }
+  html[data-nav="tab"]::view-transition-old(root) {
+    animation: vt-fade-out 140ms ease-out both;
+  }
+  html[data-nav="tab"]::view-transition-new(root) {
+    animation: vt-fade-up 220ms var(--ease-out-soft) both;
+  }
+  ::view-transition-old(bottom-nav):only-child,
+  ::view-transition-old(action-bar):only-child {
+    animation: vt-drop-out 180ms ease-in both;
+  }
+  ::view-transition-new(bottom-nav):only-child,
+  ::view-transition-new(action-bar):only-child {
+    animation: vt-lift-in var(--dur-page) var(--ease-out-soft) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+@keyframes vt-out-left {
+  to { opacity: 0; transform: translateX(-28px); }
+}
+@keyframes vt-in-right {
+  from { opacity: 0; transform: translateX(40px); }
+}
+@keyframes vt-out-right {
+  to { opacity: 0; transform: translateX(40px); }
+}
+@keyframes vt-in-left {
+  from { opacity: 0; transform: translateX(-28px); }
+}
+@keyframes vt-fade-out {
+  to { opacity: 0; }
+}
+@keyframes vt-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes vt-drop-out {
+  to { transform: translateY(100%); }
+}
+@keyframes vt-lift-in {
+  from { transform: translateY(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

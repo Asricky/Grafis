@@ -1,7 +1,0 @@
-import {createClient} from '@supabase/supabase-js';
-import {readFile,writeFile} from 'node:fs/promises';
-import {createHash} from 'node:crypto';
-if(!['localhost','127.0.0.1'].includes(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname))throw Error('Local only');
-const client=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false}});
-const results={};for(const [table,columns] of [['requests','id,status,submitted_brief,original_agreed_due_at,accepted_at,accepted_version_id'],['request_brief_revisions','id,snapshot_json,template_version_id'],['review_versions','id,request_id,version_no,note,published_at'],['review_decisions','id,review_version_id,decision,reason'],['acceptance_members','request_id,member_id,role_at_acceptance']]){const {data,error}=await client.from(table).select(columns);if(error)throw error;const sorted=data.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));results[table]={count:sorted.length,sha256:createHash('sha256').update(JSON.stringify(sorted)).digest('hex')};}
-if(process.argv[2]==='before')await writeFile('.local/pre-v03-integrity.json',JSON.stringify(results));else{const before=JSON.parse(await readFile('.local/pre-v03-integrity.json','utf8'));if(JSON.stringify(before)!==JSON.stringify(results))throw Error('Existing data changed during upgrade. Inspect private integrity evidence.');console.log('Populated upgrade verified: original requests, brief/review/decision/acceptance snapshots unchanged.');}

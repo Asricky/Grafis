@@ -1,17 +1,27 @@
 node_modules/
-.next/
-.env*
-!.env.example
-.local/
-.npm-cache/
-test-results/
-playwright-report/
+dist/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+*.log
 *.tsbuildinfo
-supabase/.temp/
-supabase/.branches/
-*.docx
+coverage/
+
+# Source files from the organisation stay out of Git (they hold names and phone numbers).
 *.xlsx
 *.xlsm
-*.zip
-docs/screenshots/
-docs/design-evidence/
+*.docx
+*.csv
+service-account*.json
+*-credentials.json
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Local caches written by design tooling
+.impeccable/
+.antislop-pixel/
+.hallmark/

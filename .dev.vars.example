@@ -1,0 +1,22 @@
+# Copy to .dev.vars for local development (npm run dev creates one for you).
+# Never commit .dev.vars.
+
+# Random 32+ character string. Signs the session cookie.
+SESSION_SECRET=
+
+# 1 = show the e-mail-only login on localhost. Ignored on any other host.
+DEV_LOGIN=1
+
+# Comma-separated e-mails that always become Admin.
+ADMIN_EMAILS=
+
+# OAuth Web client id for "Sign in with Google". Its authorized JavaScript origins must include
+# http://localhost and http://localhost:5173. Walkthrough: docs/SETUP.md.
+GOOGLE_CLIENT_ID=
+
+# Without these two, local data lives in .wrangler/state (KV). With them, the app uses your sheet.
+# Use a test spreadsheet here, not the production one. The link or the bare ID both work.
+SHEET_ID=
+# The whole service account JSON key on one line (docs/SETUP.md, Part 2, shows how).
+# The Import page also needs it to read a Content Matrix shared with the service account.
+GOOGLE_SERVICE_ACCOUNT=

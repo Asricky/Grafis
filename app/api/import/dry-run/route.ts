@@ -1,4 +1,0 @@
-import {identity,configured} from '@/lib/supabase';
-import {sameOrigin} from '@/lib/security';
-import {inspectWorkbook} from '@/lib/workbook';
-export async function POST(request:Request){if(!configured()||(await identity())?.role!=='super_admin')return Response.json({error:'Akses ditolak.'},{status:403});if(!sameOrigin(request))return Response.json({error:'Origin ditolak.'},{status:403});if(Number(request.headers.get('content-length'))>11*1024*1024)return Response.json({error:'Workbook terlalu besar.'},{status:413});try{const f=(await request.formData()).get('file');if(!(f instanceof File)||!f.name.toLowerCase().endsWith('.xlsx'))throw Error('Gunakan file XLSX.');return Response.json(inspectWorkbook(new Uint8Array(await f.arrayBuffer())),{headers:{'Cache-Control':'private, no-store'}});}catch(e){return Response.json({error:e instanceof Error?e.message:'Workbook tidak dapat dibaca.'},{status:400});}}
