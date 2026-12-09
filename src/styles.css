@@ -305,6 +305,14 @@
     outline: 2px solid var(--color-orbit);
     outline-offset: 2px;
   }
+  /*
+   * Containers that only take focus from code, never from Tab: an open <dialog> holds focus
+   * until the next Tab moves into it, and Safari would ring the whole sheet in a line.
+   */
+  dialog:focus-visible,
+  [tabindex="-1"]:focus-visible {
+    outline: none;
+  }
   button:not(:disabled),
   [role="button"],
   select:not(:disabled),
@@ -413,21 +421,6 @@
     --block-muted: #ffffff;
     --block-chip: rgb(255 255 255 / 0.16);
     --block-line: rgb(255 255 255 / 0.28);
-  }
-
-  /*
-   * Dropdown menus stay white in both themes, after the reference menu and like the white chips
-   * that open them: the light theme's own ink, a soft blue row under the pointer, a blue check.
-   */
-  .menu-panel {
-    --color-raised: #ffffff;
-    --color-ink: #111518;
-    --color-ink-soft: #343b40;
-    --color-muted: #545e64;
-    --color-line: #e2e7e6;
-    --color-ice: #e3eeff;
-    --color-orbit-deep: #0047b8;
-    color-scheme: light;
   }
 
   /* The brand gradient, for surfaces without text: meters, the brand tile, the current column. */

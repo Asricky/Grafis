@@ -13,9 +13,9 @@ export interface DropdownOption<T extends string = string> {
 }
 
 /**
- * A select drawn by the app instead of the browser, after the reference menu: a white panel in
- * both themes (see `.menu-panel`), an icon per option, a soft blue row under the pointer and a
- * check on the chosen one.
+ * A select drawn by the app instead of the browser, after the reference menu: a raised panel in
+ * the current theme (white by day, charcoal at night), an icon per option, a tinted row under
+ * the pointer and a check on the chosen one.
  *
  * It follows the select-only combobox pattern: focus stays on the button, arrow keys move the
  * highlight (`aria-activedescendant`), Enter or Space picks, Escape closes, and typing a letter
@@ -242,7 +242,7 @@ export function Dropdown<T extends string>({
             role="listbox"
             aria-labelledby={labelledBy ?? buttonId}
             tabIndex={-1}
-            className="menu-panel fixed z-[70] max-h-[min(360px,55dvh)] w-max max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[22px] bg-raised p-2 text-ink shadow-float ring-1 ring-black/10 animate-pop-in"
+            className="fixed z-[70] max-h-[min(360px,55dvh)] w-max max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[22px] bg-raised p-2 text-ink shadow-float ring-1 ring-line-strong animate-pop-in"
           >
             {options.map((o, i) => {
               const isSelected = i === selectedIndex;
