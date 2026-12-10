@@ -78,6 +78,8 @@ export interface MatrixLink {
   s: Partial<Record<MatrixField, string>>;
   /** The app's values at the last sync, only where they differ from `s`. */
   a?: Partial<Record<MatrixField, string>>;
+  /** The status a request had before the sync cancelled it for a row gone from the matrix. */
+  was?: Status;
   at: string;
 }
 
@@ -748,14 +750,26 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
   // 5. Merge each pair field by field.
   for (const { item, row, first } of pairs) mergePair(item, row, first);
 
-  // 6. Requests whose row is gone stay in the app, marked.
+  // 6. A request whose row is gone from the matrix is cancelled, once. The link keeps the status
+  //    it had, so the row coming back restores it; one an admin reopened since is left alone.
   for (const item of lost) {
     const m = item.matrix!;
-    if (m.state === "missing") continue;
-    const next: MatrixLink = { ...m, state: "missing", at: now };
-    plan.updates.push({ id: item.id, version: item.version, set: {}, expect: {}, matrix: next });
-    plan.activity.push(act(item.id, now, "edited", "Baris request ini tidak ditemukan lagi di Content Matrix. Request tetap disimpan di aplikasi."));
-    plan.entries.push({ type: "missing", requestId: item.id, code: item.code, title: item.title, detail: `Tidak ada lagi di tab ${m.tab}, baris ${m.row}` });
+    const cancels = m.was === undefined && item.status !== "cancelled" && item.status !== "rejected";
+    if (m.state === "missing" && !cancels) continue;
+    const next: MatrixLink = { ...m, state: "missing", at: now, ...(cancels ? { was: item.status } : {}) };
+    plan.updates.push({
+      id: item.id,
+      version: item.version,
+      set: cancels ? { status: "cancelled" } : {},
+      expect: cancels ? { status: item.status } : {},
+      matrix: next,
+    });
+    plan.activity.push(
+      cancels
+        ? act(item.id, now, "status", "Baris request ini dihapus dari Content Matrix, jadi request dibatalkan.", { fromStatus: item.status, toStatus: "cancelled" })
+        : act(item.id, now, "edited", "Baris request ini tidak ditemukan lagi di Content Matrix."),
+    );
+    plan.entries.push({ type: "missing", requestId: item.id, code: item.code, title: item.title, detail: `Tidak ada lagi di tab ${m.tab}, baris ${m.row}${cancels ? ", request dibatalkan" : ""}` });
     plan.counts.missing++;
   }
 
@@ -825,7 +839,9 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
 
   function mergePair(item: RequestItem, row: MatrixRow, first: boolean) {
     const block = blockOf(row);
-    let working: RequestItem = { ...item };
+    // A row back in the matrix undoes the cancel its removal caused, unless the status moved since.
+    const restore = item.matrix?.state === "missing" && item.matrix.was && item.status === "cancelled" ? item.matrix.was : null;
+    let working: RequestItem = restore ? { ...item, status: restore } : { ...item };
     const base = first ? firstBase(item, row) : { s: item.matrix!.s, a: item.matrix!.a ?? {} };
     const s: Partial<Record<MatrixField, string>> = {};
     const a: Partial<Record<MatrixField, string>> = {};
@@ -878,14 +894,20 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
     plan.updates.push({ id: item.id, version: item.version, set: pickKeys(working, changedKeys), expect: pickKeys(item, changedKeys), matrix: link });
 
     if (item.matrix?.state === "missing") {
-      plan.entries.push({ type: "found", requestId: item.id, code: item.code, title: item.title, detail: `Ditemukan lagi di ${row.tab}, baris ${row.row}` });
+      plan.entries.push({ type: "found", requestId: item.id, code: item.code, title: item.title, detail: `Ditemukan lagi di ${row.tab}, baris ${row.row}${restore ? ", request aktif lagi" : ""}` });
+    }
+    if (restore) {
+      plan.activity.push(
+        act(item.id, now, "status", "Baris request ini ada lagi di Content Matrix, jadi request diaktifkan lagi.", { fromStatus: "cancelled", toStatus: working.status }),
+      );
+      statusFrom = null;
     }
     if (statusFrom) {
       plan.activity.push(
         act(item.id, now, "status", `Status diubah dari Content Matrix.`, { fromStatus: statusFrom, toStatus: working.status }),
       );
     }
-    const others = pulled.filter((f) => f !== "status" || !statusFrom);
+    const others = pulled.filter((f) => f !== "status" || (!statusFrom && !restore));
     if (others.length) plan.activity.push(act(item.id, now, "edited", `Diperbarui dari Content Matrix: ${others.map((f) => FIELD_NAME[f]).join(", ")}.`));
     if (conflicts.length) {
       plan.activity.push(act(item.id, now, "edited", `Diubah di aplikasi dan di matrix sekaligus: ${conflicts.map((f) => FIELD_NAME[f]).join(", ")}. Nilai dari matrix yang dipakai.`));

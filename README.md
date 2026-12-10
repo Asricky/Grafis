@@ -84,7 +84,7 @@ Sinkron ini mati sampai admin menyalakannya di halaman **Impor**. Sebelum menyal
 
 - Baris baru di matrix otomatis jadi request di aplikasi, dan request dari aplikasi ditambahkan ke matrix.
 - Kalau satu kolom diubah di kedua sisi, isi matrix yang dipakai.
-- Baris yang dihapus dari matrix tetap ada di aplikasi, dengan tanda.
+- Kalau baris dihapus dari matrix, request-nya ikut dibatalkan di aplikasi. Riwayatnya tetap ada, dan request aktif lagi kalau barisnya dikembalikan. Kalau lebih dari 5 baris hilang sekaligus, sinkron otomatis berhenti dan menunggu admin mengecek pratinjau.
 - Sinkron berjalan di latar setiap ada perubahan, dan paling sering sekali semenit saat aplikasi dibuka.
 - Kolom nomor HP di matrix tidak pernah dibaca atau ditulis.
 

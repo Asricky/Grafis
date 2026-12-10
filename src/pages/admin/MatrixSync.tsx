@@ -140,7 +140,7 @@ export function MatrixSyncCard() {
       />
       <p className="max-w-[68ch] text-sm text-muted">
         Request baru dan perubahan di matrix masuk ke aplikasi, dan sebaliknya. Saat aplikasi dipakai, sinkron berjalan sekitar sekali semenit, dan langsung setelah request diubah. Kalau kolom yang sama
-        diubah di dua tempat sekaligus, isi matrix yang dipakai. Baris yang dihapus dari matrix tetap disimpan di aplikasi dan diberi tanda.
+        diubah di dua tempat sekaligus, isi matrix yang dipakai. Request yang barisnya dihapus dari matrix ikut dibatalkan, dan aktif lagi kalau barisnya dikembalikan.
       </p>
 
       {!ready && (

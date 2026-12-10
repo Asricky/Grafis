@@ -427,19 +427,67 @@ describe("Content Matrix sync", () => {
     expect(new Set([11, 12, 13, 14, 15].map((r) => fake.cell(CONTENT, r, 0)?.v)).size).toBe(5);
   });
 
-  it("follows rows when one above them is deleted and keeps the deleted request", async () => {
+  it("follows rows when one above them is deleted and cancels the deleted request", async () => {
     await sync();
+    const before = await byTitle("Rekap Kegiatan Bulanan");
     fake.tab(CONTENT).rows.splice(7, 1); // delete sheet row 8 (Rekap, and the JAN - FEB row beside it)
     const status = await sync();
     expect(status.counts.missing).toBe(2);
     expect(status.counts.created).toBe(0);
     expect(status.counts.pulled).toBe(0);
     const items = await requests();
-    expect(items.find((r) => r.title === "Rekap Kegiatan Bulanan")!.matrix?.state).toBe("missing");
+    const rekap = items.find((r) => r.title === "Rekap Kegiatan Bulanan")!;
+    expect(rekap.status).toBe("cancelled");
+    expect(rekap.matrix).toMatchObject({ state: "missing", was: before.status });
+    expect(items.find((r) => r.title === "Ucapan Tahun Baru")!.status).toBe("cancelled");
     expect(items.find((r) => r.title === "Poster Lomba")!.matrix).toMatchObject({ row: 8, state: "linked" });
     expect(items.find((r) => r.title === "Live Report Kunjungan")!.matrix).toMatchObject({ row: 9, state: "linked" });
     expect(fake.writes()).toBe(0);
     expect((await sync()).entries).toEqual([]);
+  });
+
+  it("brings a cancelled request back when its row returns, without writing the cancel to the matrix", async () => {
+    await sync();
+    const before = await byTitle("Rekap Kegiatan Bulanan");
+    const [gone] = fake.tab(CONTENT).rows.splice(7, 1);
+    await sync();
+    expect((await byTitle("Rekap Kegiatan Bulanan")).status).toBe("cancelled");
+    fake.tab(CONTENT).rows.splice(7, 0, gone!);
+    const status = await sync();
+    const back = await byTitle("Rekap Kegiatan Bulanan");
+    expect(back.status).toBe(before.status);
+    expect(back.matrix).toMatchObject({ state: "linked", row: 8 });
+    expect(back.matrix?.was).toBeUndefined();
+    expect(status.entries.filter((e) => e.type === "found")).toHaveLength(2);
+    expect(fake.writes()).toBe(0);
+    expect((await sync()).entries).toEqual([]);
+  });
+
+  it("leaves alone a request an admin reopened after its row went missing", async () => {
+    await sync();
+    fake.tab(CONTENT).rows.splice(7, 1);
+    await sync();
+    const rekap = await byTitle("Rekap Kegiatan Bulanan");
+    await store.updateRequest(rekap.id, null, (cur) => ({ next: { ...cur, status: "in_progress" } }));
+    const status = await sync();
+    expect((await byTitle("Rekap Kegiatan Bulanan")).status).toBe("in_progress");
+    expect(status.entries).toEqual([]);
+  });
+
+  it("stops an automatic run that would cancel more than five requests at once", async () => {
+    for (let i = 0; i < 2; i++) await appRequest({ title: `Feeds ${i}` });
+    await sync();
+    // Someone clears every request row by hand, keeping the headers.
+    for (const tab of fake.tabs) tab.rows = tab.rows.slice(0, 6);
+    const auto = await runMatrixSync(fake, store, URL_, { dryRun: false, force: false, manual: false, actor: "system" });
+    expect(auto.needsConfirm).toMatch(/request yang barisnya hilang dari matrix/);
+    expect((await requests()).some((r) => r.status === "cancelled")).toBe(false);
+    // The admin checks the preview and runs it by hand.
+    const manual = await sync();
+    expect(manual.counts.missing).toBeGreaterThan(5);
+    const linked = (await requests()).filter((r) => r.matrix);
+    expect(linked.length).toBe(manual.counts.missing);
+    expect(linked.every((r) => r.status === "cancelled" && r.matrix?.state === "missing")).toBe(true);
   });
 
   it("keeps a request linked when its title is edited in place", async () => {

@@ -24,7 +24,7 @@ export const STATUS_KEY = "matrix_sync_status";
 export type MatrixApi = Pick<SheetsApi, "meta" | "get" | "batchGet" | "batchUpdate">;
 
 /** Limits for one automatic run. Larger changes wait for an admin to run the sync by hand. */
-export const AUTO_LIMITS = { created: 10, appended: 10, writes: 80, pulled: 40 };
+export const AUTO_LIMITS = { missing: 5, created: 10, appended: 10, writes: 80, pulled: 40 };
 
 const GRID_FIELDS =
   "sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue,effectiveValue,effectiveFormat.numberFormat.type,hyperlink,textFormatRuns.format.link.uri,chipRuns.chip.richLinkProperties.uri))))";
@@ -249,8 +249,12 @@ export async function runMatrixSync(api: MatrixApi, store: Store, url: string, o
     status.entries = [...plan.entries.slice(0, 120), ...matrix.warnings.map((w): SyncEntry => ({ type: "issue", title: matrix.title, detail: w }))];
 
     if (!opts.dryRun) {
+      // A missing row cancels its request, so a matrix emptied or read wrong must never cancel many
+      // at once on its own.
       const over =
-        plan.counts.created > AUTO_LIMITS.created
+        plan.counts.missing > AUTO_LIMITS.missing
+          ? `${plan.counts.missing} request yang barisnya hilang dari matrix`
+          : plan.counts.created > AUTO_LIMITS.created
           ? `${plan.counts.created} request baru dari matrix`
           : plan.counts.appended > AUTO_LIMITS.appended
             ? `${plan.counts.appended} request baru ke matrix`
