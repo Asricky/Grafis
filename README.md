@@ -1,64 +1,105 @@
 # DCM Workspace
 
-Request tracker for the DCM (Digital Creative Multimedia) division of GenBI Telkom University. Other divisions send design requests. The DCM team checks each brief, designs, gets approval, and publishes. Approved accounts see the shared content calendar.
+![Halaman masuk DCM Workspace di dcmworkspace.pages.dev](docs/screenshots/masuk-desktop.webp)
 
-The app is a mobile-first PWA with a desktop layout. It runs on Cloudflare Pages and keeps its data in a Google Sheets spreadsheet.
+Halo! Ini aplikasi buat minta desain ke tim **DCM (Digital Creative Multimedia) GenBI Telkom University**. Divisi lain cukup kirim brief dari sini, lalu ikuti prosesnya sampai kontennya tayang. Nggak perlu lagi tanya status lewat chat satu per satu.
 
-To put it online, follow [docs/SETUP.md](docs/SETUP.md).
+Coba langsung di **[dcmworkspace.pages.dev](https://dcmworkspace.pages.dev)**. Aplikasinya enak dipakai di HP dan bisa dipasang seperti aplikasi biasa, tapi tetap rapi di laptop.
 
-## How it works
+## Sekilas
 
-### Roles
+![Lima layar DCM Workspace di HP](docs/screenshots/layar-hp.webp)
 
-- **Requester:** anyone who signs in with Google. Before the first request, they fill in name, department, and WhatsApp number. Requesters see their own requests and those of their department.
-- **Admin:** the DCM team. Admins see every request, move requests through the workflow, and manage users, rules, departments, programs, and imports. An admin can hold team roles (PIC, design, social media) and act as PIC for departments. A new request goes to its department's PIC.
+Dari kiri: halaman masuk di situs live, Beranda PJ, form Buat request, detail request yang menunggu review, dan kalender tayang. Empat layar terakhir memakai data contoh, karena data aslinya berisi nama anggota.
 
-E-mails in the `ADMIN_EMAILS` secret get the Admin role at every sign-in. Admins can promote or block anyone else on **Pengguna dan peran**.
+![Beranda admin DCM di laptop](docs/screenshots/beranda-admin-desktop.webp)
 
-### Workflow
+Beranda tim DCM di laptop: request aktif per tahap, pintasan, dan jadwal tayang 7 hari ke depan (data contoh).
 
-The statuses follow the "Flow Request Content" sheet of the Content Matrix:
+## Yang bisa kamu lakukan
 
-| Status | Shown as | What happens next |
+### Kalau kamu PJ divisi
+
+- **Buat request dalam 4 langkah:** pilih jenis dan format, isi detail dan tanggal tayang, tulis brief, lalu kirim.
+- **Pantau status:** lihat request kamu dan request divisimu, dari brief sampai tayang.
+- **Setujui atau minta revisi:** cek hasil desain langsung dari HP.
+- **Kalender tayang:** lihat jadwal semua divisi biar nggak bentrok.
+- **Notifikasi:** lonceng di atas memberi tahu tiap ada kabar dari tim DCM.
+- **Tur singkat:** waktu pertama masuk, aplikasi mengajak kamu keliling enam langkah. Mau lihat lagi? Buka Akun, lalu Putar tur lagi.
+
+PJ cuma membuat request dan memantau prosesnya. Desain dan produksi tetap dikerjakan tim DCM.
+
+### Kalau kamu tim DCM (admin)
+
+- Cek brief yang masuk, lalu terima, kembalikan, atau tolak.
+- Kirim hasil desain, tandai siap tayang, dan buka lagi request yang sudah selesai kalau perlu.
+- Lihat antrean, jadwal tayang, dan statistik request.
+- Atur pengguna (setujui akun baru, ubah peran, blokir), aturan, divisi, dan proker.
+- Impor dari Content Matrix, atau nyalakan sinkron dua arah supaya aplikasi dan matrix selalu sama.
+
+## Cara kerjanya
+
+### Akun dan peran
+
+- **PJ** daftar dengan nama, divisi, dan kata sandi, atau masuk dengan Google lalu melengkapi nama, divisi, dan kata sandi. Akun baru menunggu persetujuan admin dulu. Sambil menunggu, PJ sudah bisa mengirim dan memantau request sendiri. Kalender dan request divisi terbuka setelah akunnya disetujui.
+- Divisi dipilih sekali saja. Setelah itu hanya admin yang bisa memindahkan PJ ke divisi lain.
+- **Admin** adalah tim DCM. E-mail yang tercantum di secret `ADMIN_EMAILS` otomatis jadi admin saat masuk dengan Google. Admin juga bisa menjadikan orang lain admin di halaman **Pengguna** dan memberinya kata sandi sementara.
+
+### Alur request
+
+Statusnya mengikuti sheet "Flow Request Content" di Content Matrix:
+
+| Status | Tampil sebagai | Langkah berikutnya |
 |---|---|---|
-| `submitted` | Menunggu cek brief | An admin accepts the brief, returns it, or rejects the request |
-| `needs_brief` | Brief perlu dilengkapi | The requester fixes the brief and sends it again |
-| `in_progress` | Sedang didesain | An admin sends the design |
-| `in_review` | Menunggu review | The requester or an admin approves it or asks for a revision |
-| `ready` | Siap tayang | An admin marks it as published |
-| `done` | Selesai | An admin can reopen it |
-| `rejected`, `cancelled` | Ditolak, Dibatalkan | An admin can reopen it |
+| `submitted` | Menunggu cek brief | Admin menerima brief, mengembalikannya, atau menolak request |
+| `needs_brief` | Brief perlu dilengkapi | PJ memperbaiki brief lalu mengirim ulang |
+| `in_progress` | Sedang didesain | Admin mengirim hasil desain |
+| `in_review` | Menunggu review | PJ atau admin menyetujui, atau minta revisi |
+| `ready` | Siap tayang | Admin menandai sudah tayang |
+| `done` | Selesai | Admin bisa membukanya lagi |
+| `rejected`, `cancelled` | Ditolak, Dibatalkan | Admin bisa membukanya lagi |
 
-Upload-only requests skip design: accepting one moves it straight to `ready`. Every action lands in the request's history.
+Request non-konten selesai begitu desainnya disetujui. Request "unggah saja" melewati tahap desain: begitu diterima, langsung siap tayang. Semua langkah tercatat di riwayat request.
 
-### Rules
+### Aturan
 
-The defaults come from the "Rules Request Content" sheet. Admins change them on **Pengaturan dan aturan**. Each rule runs in one of three modes: off, warn (the requester has to confirm before sending), or block (only admins can go past it).
+Nilai awalnya diambil dari sheet "Rules Request Content". Admin bisa mengubahnya di **Pengaturan**. Tiap aturan punya tiga mode: mati, peringatan (PJ harus konfirmasi dulu sebelum mengirim), atau blokir (hanya admin yang bisa melewatinya).
 
-| Rule | Default |
+| Aturan | Nilai awal |
 |---|---|
-| Lead time before the publish date | 7 workdays, warn |
-| Slides in a feed carousel | 7 at most, block |
-| Revisions | 2 for design and 2 for copywriting, block |
-| Last day for revisions | 2 days before publishing, warn |
-| Notice for live reports | 7 days ahead, warn |
-| Requests per department per week | 4, warn |
-| Escalation | Flags requests that wait 2 days or more |
+| Jarak minimal ke tanggal tayang | 7 hari kerja, peringatan |
+| Jumlah slide feed carousel | Maksimal 7, blokir |
+| Revisi | 2 kali untuk desain dan 2 kali untuk copywriting, blokir |
+| Batas terakhir revisi | 2 hari sebelum tayang, peringatan |
+| Pemberitahuan live report | 7 hari sebelumnya, peringatan |
+| Request per divisi per minggu | 4, peringatan |
+| Eskalasi | Menandai request yang menunggu 2 hari atau lebih |
 
-Admins also set holidays, whether Saturday counts as a workday, and service hours.
+Admin juga mengatur hari libur, apakah Sabtu dihitung hari kerja, dan jam layanan.
 
-## Stack
+### Sinkron dengan Content Matrix
 
-- React 19, React Router 8, and TanStack Query 5, built with Vite 8 and Tailwind CSS 4
-- API: Hono 5 on Cloudflare Pages Functions (`functions/api/[[path]].ts` hands every `/api` call to `server/app.ts`)
-- Data: Google Sheets API v4 through a service account. Local development uses Wrangler's KV store.
-- Sign-in: Google Identity Services. The server verifies Google's ID token and keeps the session in a signed HttpOnly cookie.
-- PWA: web manifest, plus a service worker that the build generates (`scripts/vite-sw.ts`)
-- Tests: Vitest
+Sinkron ini mati sampai admin menyalakannya di halaman **Impor**. Sebelum menyalakannya, tekan **Lihat pratinjau** untuk melihat apa saja yang akan berubah.
 
-## Run it locally
+- Baris baru di matrix otomatis jadi request di aplikasi, dan request dari aplikasi ditambahkan ke matrix.
+- Kalau satu kolom diubah di kedua sisi, isi matrix yang dipakai.
+- Baris yang dihapus dari matrix tetap ada di aplikasi, dengan tanda.
+- Sinkron berjalan di latar setiap ada perubahan, dan paling sering sekali semenit saat aplikasi dibuka.
+- Kolom nomor HP di matrix tidak pernah dibaca atau ditulis.
 
-You need Node.js 22.22 or newer.
+## Teknologi
+
+- React 19, React Router 8, dan TanStack Query 5, dibangun dengan Vite 8 dan Tailwind CSS 4
+- API: Hono 5 di Cloudflare Pages Functions (`functions/api/[[path]].ts` meneruskan semua panggilan `/api` ke `server/app.ts`)
+- Data: Google Sheets API v4 lewat service account. Saat dijalankan lokal, data disimpan di KV Wrangler.
+- Masuk: nama dan kata sandi (PBKDF2), atau Google Identity Services. Sesi disimpan di cookie HttpOnly yang ditandatangani.
+- PWA: web manifest dan service worker yang dibuat saat build (`scripts/vite-sw.ts`)
+- Animasi halaman masuk dan tur: proyek Remotion di `motion/`
+- Tes: Vitest
+
+## Jalankan di komputer sendiri
+
+Kamu butuh Node.js 22.22 atau yang lebih baru.
 
 ```powershell
 npm install
@@ -68,52 +109,54 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:5173>. The first run creates `.dev.vars` with a random session secret and the local login turned on. Open **Login lokal untuk pengujian**, type any e-mail, and pick a role. Data stays in `.wrangler/state` until you delete that folder.
+Buka <http://localhost:5173>. Saat pertama jalan, aplikasi membuat `.dev.vars` berisi secret sesi acak dan menyalakan login lokal. Buka **Login lokal untuk pengujian**, lalu pilih **Masuk sebagai PJ contoh**, **Coba sebagai PJ baru**, atau isi e-mail dan pilih peran sendiri. Datanya tersimpan di `.wrangler/state` sampai folder itu kamu hapus.
 
-`npm run dev` starts Vite on port 5173 for the app and Wrangler on port 8788 for the API. Vite forwards `/api` to Wrangler.
+`npm run dev` menjalankan Vite di port 5173 untuk aplikasi dan Wrangler di port 8788 untuk API. Vite meneruskan `/api` ke Wrangler.
 
-To try Google sign-in and a real spreadsheet on your computer, see [Part 2 of the setup guide](docs/SETUP.md#part-2-try-it-locally-optional).
+Mau mencoba login Google dan spreadsheet sungguhan di komputer sendiri? Ikuti [bagian 2 panduan setup](docs/SETUP.md#part-2-try-it-locally-optional). Untuk memasang aplikasinya online, ikuti [docs/SETUP.md](docs/SETUP.md) dari awal.
 
-## Scripts
+## Perintah
 
-| Command | What it does |
+| Perintah | Fungsinya |
 |---|---|
-| `npm run dev` | Runs the app and the API with local storage |
-| `npm run build` | Builds the app into `dist` |
-| `npm run preview` | Builds, then serves `dist` and the API with Wrangler on port 8788 |
-| `npm run typecheck` | Checks the types of the app and the API |
-| `npm test` | Runs the unit and API tests |
-| `npm run icons` | Regenerates the PWA icons from `brand-src/eskalasi-logo.png` |
-| `npm run deploy` | Builds and uploads to the `dcmworkspace` Pages project as production |
+| `npm run dev` | Menjalankan aplikasi dan API dengan penyimpanan lokal |
+| `npm run build` | Membangun aplikasi ke folder `dist` |
+| `npm run preview` | Membangun, lalu menyajikan `dist` dan API dengan Wrangler di port 8788 |
+| `npm run typecheck` | Memeriksa tipe di aplikasi dan API |
+| `npm test` | Menjalankan tes unit dan tes API |
+| `npm run icons` | Membuat ulang ikon PWA dari `brand-src/eskalasi-logo.png` |
+| `npm run deploy` | Membangun dan mengunggah ke proyek Pages `dcmworkspace` sebagai production |
 
-## Project layout
+## Struktur folder
 
 ```text
-src/        React app: pages, components, hooks, and the XLSX reader
-server/     API: routes (app.ts), sessions, Google clients, storage
-shared/     Code both sides use: types, workflow, rules, dates, Content Matrix importer
-functions/  Cloudflare Pages entry point for /api
-public/     Static files: manifest, security headers, brand images, icons
-scripts/    Dev runner, icon generator, service worker plugin
-tests/      Vitest suites, with made-up data only
-docs/       Setup guide
+src/        Aplikasi React: halaman, komponen, hook, dan pembaca XLSX
+server/     API: route (app.ts), sesi, klien Google, penyimpanan, sinkron Content Matrix
+shared/     Kode yang dipakai dua sisi: tipe, alur kerja, aturan, tanggal, importer dan sinkron matrix
+functions/  Pintu masuk Cloudflare Pages untuk /api
+motion/     Proyek Remotion untuk animasi halaman masuk dan klip tur
+public/     File statis: manifest, header keamanan, gambar brand, ikon, klip tur
+scripts/    Runner dev, pembuat ikon, plugin service worker
+tests/      Tes Vitest, hanya dengan data karangan
+docs/       Panduan setup dan tangkapan layar
 ```
 
 ## Data
 
-The database spreadsheet holds one tab per table. The app creates missing tabs and header columns by itself.
+Spreadsheet database berisi satu tab untuk tiap tabel. Tab dan kolom header yang belum ada dibuat sendiri oleh aplikasi.
 
-| Tab | Contents |
+| Tab | Isinya |
 |---|---|
-| `users` | Accounts, roles, team roles, department, WhatsApp number |
-| `requests` | Brief, schedule, status, revision counts, results |
-| `activity` | Every action taken on a request |
-| `departments` | Departments and the other names they go by |
-| `programs` | Programs (proker) and their department |
-| `settings` | Rules and organization settings, stored as JSON |
+| `users` | Akun, peran, peran tim, divisi, status akun |
+| `credentials` | Hash kata sandi. Tidak pernah ikut terkirim bersama data akun. |
+| `requests` | Brief, jadwal, status, jumlah revisi, hasil, dan barisnya di Content Matrix |
+| `activity` | Semua langkah yang terjadi pada sebuah request |
+| `departments` | Divisi dan nama lain yang dipakai untuknya |
+| `programs` | Proker dan divisinya |
+| `settings` | Aturan dan pengaturan organisasi, disimpan sebagai JSON |
 
-Each row carries a `version` number. When two people edit the same request, the second save fails with a conflict and asks for a reload instead of overwriting the first.
+Tiap baris punya nomor `version`. Kalau dua orang menyimpan request yang sama, simpanan kedua ditolak dan diminta memuat ulang, jadi simpanan pertama tidak tertimpa.
 
-Request codes look like `DCM-2612-001`: the year, the month, and a counter that restarts each month.
+Kode request berbentuk `DCM-2612-001`: tahun, bulan, lalu nomor urut yang mulai lagi tiap bulan.
 
-The Content Matrix import runs in the browser. The admin uploads an `.xlsx` file, or the API fetches the spreadsheet with the service account and passes Google's reply through untouched. Either way, the browser does the parsing, which keeps the API within the CPU limit of Cloudflare's free plan.
+Impor Content Matrix diproses di browser. Admin mengunggah file `.xlsx`, atau API mengambil spreadsheet lewat service account lalu meneruskan balasan Google apa adanya. Dengan begitu browser yang mengurai datanya, dan API tetap di bawah batas CPU paket gratis Cloudflare.
