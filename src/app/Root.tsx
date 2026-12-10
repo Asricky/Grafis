@@ -10,6 +10,7 @@ import { Button, ButtonLink, EmptyState, Skeleton, Spinner } from "../components
 import Login from "../pages/Login";
 import Onboarding from "../pages/Onboarding";
 import AwaitingApproval from "../pages/AwaitingApproval";
+import AccountDeleted from "../pages/AccountDeleted";
 import { awaitingApproval } from "../../shared/workflow";
 import { SessionContext } from "./session";
 import { Shell } from "./Shell";
@@ -125,6 +126,7 @@ export function Root() {
   if (boot.isPending) return <Splash />;
   if (boot.error) {
     const e = boot.error as ApiError;
+    if (e.code === "account_deleted") return <AccountDeleted />;
     if (e.status === 401) return <Login />;
     if (e.code === "blocked") return <Blocked />;
     if (e.code === "store_missing" || e.status === 503) return <SetupNeeded message={e.message} />;

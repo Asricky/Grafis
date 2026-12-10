@@ -173,7 +173,10 @@ async function currentUser(c: C): Promise<User | null> {
   // A miss, or a cookie newer than this copy of the row (a password changed a moment ago on
   // another isolate): look again before deciding.
   if (!me || epoch > (me.sessionEpoch || 0)) me = find(await store.snapshot("recent"));
-  if (!me) return null;
+  // A cookie this server signed, for an account that is gone: an admin deleted it. Tell them so,
+  // instead of a bare sign-in screen. The sign-in routes don't pass through here, so a fresh
+  // sign-in or sign-up still works and replaces the cookie.
+  if (!me) throw new HttpError(401, "Akun kamu sudah dihapus admin DCM.", { code: "account_deleted" });
   if (me.status === "blocked") throw new HttpError(403, "Akun kamu diblokir admin DCM.", { code: "blocked" });
   // Issued before a logout, a password change or an admin reset: no longer valid.
   if (epoch !== (me.sessionEpoch || 0)) return null;

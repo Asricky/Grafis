@@ -215,7 +215,10 @@ describe("sessions end when they should", () => {
     const data = JSON.parse(Buffer.from(payload!, "base64url").toString());
     const forged = new Client();
     forged.cookie = `dcm_session=${Buffer.from(JSON.stringify({ ...data, uid: "someone-else" })).toString("base64url")}.${sig}`;
-    expect((await forged.call("GET", "/bootstrap")).status).toBe(401);
+    const res = await forged.call("GET", "/bootstrap");
+    expect(res.status).toBe(401);
+    // A forged id never reaches the account lookup, so it can't probe for deleted accounts either.
+    expect(res.data.code).toBe("unauthenticated");
   });
 });
 
@@ -233,13 +236,27 @@ describe("admins delete accounts", () => {
     me = await find("Dihapus Uji");
     expect((await admin.call("DELETE", `/users/${me.id}`, { version: me.version })).status).toBe(200);
     expect(await find("Dihapus Uji")).toBeUndefined();
-    expect((await pj.call("GET", "/bootstrap")).status).toBe(401);
+    const gone = await pj.call("GET", "/bootstrap");
+    expect(gone.status).toBe(401);
+    expect(gone.data.code).toBe("account_deleted");
     expect((await new Client().call("POST", "/auth/password", { name: "Dihapus Uji", password: "sandi-hapus-123" })).status).toBe(401);
 
     const kept = await admin.call("GET", `/requests/${made.data.item.id}`);
     expect(kept.status).toBe(200);
     expect(kept.data.item.requesterName).toBe("Dihapus Uji");
     expect((await new Client().signup("Dihapus Uji", "Ekraf")).status).toBe(201);
+  });
+
+  it("still lets the deleted person's device sign up again and leave", async () => {
+    const pj = new Client();
+    await pj.signup("Daftar Ulang Uji", "Ekraf");
+    const me = await find("Daftar Ulang Uji");
+    expect((await admin.call("DELETE", `/users/${me.id}`, { version: me.version })).status).toBe(200);
+    expect((await pj.call("GET", "/bootstrap")).data.code).toBe("account_deleted");
+    expect((await pj.call("POST", "/auth/logout", {})).status).toBe(200);
+    expect((await pj.call("GET", "/bootstrap")).data.code).toBe("unauthenticated");
+    expect((await pj.signup("Daftar Ulang Uji", "Ekraf")).status).toBe(201);
+    expect((await pj.call("GET", "/bootstrap")).data.me.status).toBe("pending");
   });
 
   it("refuses a stale version, the admin's own account, a PJ and a missing account", async () => {
