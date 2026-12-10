@@ -24,7 +24,7 @@ export const STATUS_KEY = "matrix_sync_status";
 export type MatrixApi = Pick<SheetsApi, "meta" | "get" | "batchGet" | "batchUpdate">;
 
 /** Limits for one automatic run. Larger changes wait for an admin to run the sync by hand. */
-export const AUTO_LIMITS = { missing: 5, created: 10, appended: 10, writes: 80, pulled: 40 };
+export const AUTO_LIMITS = { missing: 5, removed: 5, created: 10, appended: 10, writes: 80, pulled: 40 };
 
 const GRID_FIELDS =
   "sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue,effectiveValue,effectiveFormat.numberFormat.type,hyperlink,textFormatRuns.format.link.uri,chipRuns.chip.richLinkProperties.uri))))";
@@ -146,6 +146,8 @@ function cellRequest(sheetId: number, w: CellWrite): unknown {
       );
     }
     case "clear":
+      // A whole row: values, links and chips go (a new value erases chips); formats and dropdowns stay.
+      if (w.span) return { updateCells: { start, rows: [{ values: Array.from({ length: w.span }, () => ({})) }], fields: "userEnteredValue,textFormatRuns" } };
       return one({}, "userEnteredValue");
   }
 }
@@ -196,7 +198,7 @@ export async function runMatrixSync(api: MatrixApi, store: Store, url: string, o
     dryRun: opts.dryRun,
     manual: opts.manual,
     title: "",
-    counts: { linked: 0, pulled: 0, pushed: 0, created: 0, appended: 0, missing: 0, conflicts: 0 },
+    counts: { linked: 0, pulled: 0, pushed: 0, created: 0, appended: 0, missing: 0, removed: 0, conflicts: 0 },
     writes: 0,
     entries: [],
   };
@@ -254,7 +256,9 @@ export async function runMatrixSync(api: MatrixApi, store: Store, url: string, o
       const over =
         plan.counts.missing > AUTO_LIMITS.missing
           ? `${plan.counts.missing} request yang barisnya hilang dari matrix`
-          : plan.counts.created > AUTO_LIMITS.created
+          : plan.counts.removed > AUTO_LIMITS.removed
+            ? `${plan.counts.removed} baris matrix yang akan dikosongkan`
+            : plan.counts.created > AUTO_LIMITS.created
           ? `${plan.counts.created} request baru dari matrix`
           : plan.counts.appended > AUTO_LIMITS.appended
             ? `${plan.counts.appended} request baru ke matrix`
@@ -362,7 +366,7 @@ export async function syncNow(api: MatrixApi, store: Store, url: string, opts: R
         manual: true,
         title: "",
         error: err.message,
-        counts: { linked: 0, pulled: 0, pushed: 0, created: 0, appended: 0, missing: 0, conflicts: 0 },
+        counts: { linked: 0, pulled: 0, pushed: 0, created: 0, appended: 0, missing: 0, removed: 0, conflicts: 0 },
         writes: 0,
         entries: [],
       };

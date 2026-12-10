@@ -26,6 +26,7 @@ const TONE: Record<SyncEntryType, Tone> = {
   new_app: "cobalt",
   new_sheet: "teal",
   missing: "coral",
+  removed: "coral",
   found: "mint",
   conflict: "amber",
   issue: "amber",
@@ -40,6 +41,7 @@ function summary(s: SyncStatus): string {
     c.pulled && `${c.pulled} diperbarui dari matrix`,
     c.pushed && `${c.pushed} diperbarui ke matrix`,
     c.missing && `${c.missing} hilang dari matrix`,
+    c.removed && `${c.removed} dihapus dari matrix`,
   ].filter(Boolean);
   return parts.length ? `${parts.join(", ")}.` : `Tidak ada perubahan. ${c.linked} request tersambung.`;
 }
@@ -140,7 +142,7 @@ export function MatrixSyncCard() {
       />
       <p className="max-w-[68ch] text-sm text-muted">
         Request baru dan perubahan di matrix masuk ke aplikasi, dan sebaliknya. Saat aplikasi dipakai, sinkron berjalan sekitar sekali semenit, dan langsung setelah request diubah. Kalau kolom yang sama
-        diubah di dua tempat sekaligus, isi matrix yang dipakai. Request yang barisnya dihapus dari matrix ikut dibatalkan, dan aktif lagi kalau barisnya dikembalikan.
+        diubah di dua tempat sekaligus, isi matrix yang dipakai. Request yang barisnya dihapus dari matrix ikut dibatalkan. Sebaliknya, request yang dibatalkan di aplikasi barisnya dikosongkan dari matrix, dan ditambahkan lagi kalau request dibuka lagi.
       </p>
 
       {!ready && (

@@ -80,6 +80,8 @@ export interface MatrixLink {
   a?: Partial<Record<MatrixField, string>>;
   /** The status a request had before the sync cancelled it for a row gone from the matrix. */
   was?: Status;
+  /** The sync emptied the row because the request was cancelled in the app. */
+  cleared?: true;
   at: string;
 }
 
@@ -96,6 +98,8 @@ export interface MatrixBlock {
   monthFirst: boolean;
   /** 1-based sheet row of the last row with anything in it (the header row when empty). */
   lastRow: number;
+  /** 0-based column just past the block's last header. */
+  end: number;
 }
 
 export interface MatrixRow {
@@ -223,9 +227,11 @@ export function readMatrix(
       const end = Math.min(starts[b + 1] ?? header.length, start + 18);
       const cols: Partial<Record<MatrixField, number>> = {};
       let monthFirst = false;
+      let width = 1;
       for (let c = start; c < end; c++) {
         const h = cellText(header[c]);
         if (!h) continue;
+        width = c - start + 1;
         const f = headerField(h, c === start);
         if (f && cols[f] === undefined) cols[f] = c;
         if (f === "publish" && /mm\/dd/i.test(h)) monthFirst = true;
@@ -247,7 +253,7 @@ export function readMatrix(
         for (const f of SYNC_FIELDS) if (cols[f] !== undefined) cells[f] = row[cols[f]!];
         out.rows.push({ tab: sheet.name, kind, block: blockIndex, col: start, row: r + 1, cells, ref: refs.get(rowKey(sheet.name, start, r + 1)) ?? "" });
       }
-      out.blocks.push({ tab: sheet.name, kind, start, label, months: labelMonths(label), headerRow: headerIdx + 1, cols, monthFirst, lastRow });
+      out.blocks.push({ tab: sheet.name, kind, start, label, months: labelMonths(label), headerRow: headerIdx + 1, cols, monthFirst, lastRow, end: start + width });
     });
   }
   return out;
@@ -453,6 +459,8 @@ export interface CellWrite {
   row: number;
   col: number;
   value: CellValue;
+  /** With a clear: how many cells from `col` on, to empty a whole request row. */
+  span?: number;
 }
 
 const STATUS_TEXT: Record<string, string> = { done: "Done", ongoing: "OnGoing", reject: "Reject", upload: "Upload Only", cancel: "Cancel" };
@@ -527,7 +535,7 @@ function sheetValue(
 // ---------------------------------------------------------------------------
 // Planning
 
-export type SyncEntryType = "pull" | "push" | "new_app" | "new_sheet" | "missing" | "found" | "conflict" | "issue" | "program";
+export type SyncEntryType = "pull" | "push" | "new_app" | "new_sheet" | "missing" | "removed" | "found" | "conflict" | "issue" | "program";
 
 export interface SyncEntry {
   type: SyncEntryType;
@@ -555,7 +563,7 @@ export interface SyncPlan {
   programs: Program[];
   activity: Activity[];
   entries: SyncEntry[];
-  counts: { linked: number; pulled: number; pushed: number; created: number; appended: number; missing: number; conflicts: number };
+  counts: { linked: number; pulled: number; pushed: number; created: number; appended: number; missing: number; removed: number; conflicts: number };
 }
 
 export interface PlanInput {
@@ -639,7 +647,7 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
     programs: [],
     activity: [],
     entries: [],
-    counts: { linked: 0, pulled: 0, pushed: 0, created: 0, appended: 0, missing: 0, conflicts: 0 },
+    counts: { linked: 0, pulled: 0, pushed: 0, created: 0, appended: 0, missing: 0, removed: 0, conflicts: 0 },
   };
   const blockOf = (r: MatrixRow) => sheet.blocks[r.block]!;
   const fieldsOf = (b: MatrixBlock) => SYNC_FIELDS.filter((f) => b.cols[f] !== undefined);
@@ -661,7 +669,11 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
   const linked: RequestItem[] = [];
   const unlinked: RequestItem[] = [];
   const elsewhere: RequestItem[] = [];
-  for (const item of input.requests) (!item.matrix ? unlinked : item.matrix.sid === sheet.sid ? linked : elsewhere).push(item);
+  for (const item of input.requests) {
+    // A row emptied for a cancel in the app is gone for good: never match a row typed there later.
+    if (item.matrix?.sid === sheet.sid && item.matrix.cleared) lost.push(item);
+    else (!item.matrix ? unlinked : item.matrix.sid === sheet.sid ? linked : elsewhere).push(item);
+  }
 
   // 1. Linked requests still at their row, with the same title or app link.
   let rest: RequestItem[] = [];
@@ -751,10 +763,16 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
   for (const { item, row, first } of pairs) mergePair(item, row, first);
 
   // 6. A request whose row is gone from the matrix is cancelled, once. The link keeps the status
-  //    it had, so the row coming back restores it; one an admin reopened since is left alone.
+  //    it had, so the row coming back restores it. One an admin reopened since goes back into the
+  //    matrix as a new row, as does one whose row the sync emptied for a cancel in the app.
   for (const item of lost) {
     const m = item.matrix!;
-    const cancels = m.was === undefined && item.status !== "cancelled" && item.status !== "rejected";
+    const active = item.status !== "cancelled" && item.status !== "rejected";
+    if (m.state === "missing" && active && (m.was !== undefined || m.cleared)) {
+      toAppend.push(item);
+      continue;
+    }
+    const cancels = m.was === undefined && !m.cleared && active;
     if (m.state === "missing" && !cancels) continue;
     const next: MatrixLink = { ...m, state: "missing", at: now, ...(cancels ? { was: item.status } : {}) };
     plan.updates.push({
@@ -799,8 +817,10 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
       if (appValue !== s[f]) a[f] = appValue;
     }
     const link: MatrixLink = { sid: sheet.sid, tab: block.tab, col: block.start, row, state: "linked", s, ...(Object.keys(a).length ? { a } : {}), at: now };
+    const again = item.matrix?.sid === sheet.sid;
     plan.updates.push({ id: item.id, version: item.version, set: {}, expect: {}, matrix: link });
-    plan.entries.push({ type: "new_sheet", requestId: item.id, code: item.code, title: item.title, detail: `Ditambahkan ke ${block.tab}, blok ${block.label}, baris ${row}` });
+    if (again) plan.activity.push(act(item.id, now, "edited", "Request dibuka lagi, jadi barisnya ditambahkan lagi ke Content Matrix."));
+    plan.entries.push({ type: "new_sheet", requestId: item.id, code: item.code, title: item.title, detail: `${again ? "Ditambahkan lagi" : "Ditambahkan"} ke ${block.tab}, blok ${block.label}, baris ${row}` });
     plan.counts.appended++;
   }
 
@@ -849,6 +869,9 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
     const pushed: MatrixField[] = [];
     const conflicts: MatrixField[] = [];
     let statusFrom: Status | null = null;
+    const writesBefore = plan.writes.length;
+    const entriesBefore = plan.entries.length;
+    let appCancelled = false;
 
     for (const f of fieldsOf(block)) {
       const sv = sheetCanon(row, block, f, ctx.resolveDept);
@@ -870,6 +893,7 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
         const after = appCanon(working, f, ctx);
         if (after !== sv) a[f] = after;
       } else if (appChanged && !sheetChanged) {
+        if (f === "status" && av === "cancel") appCancelled = true;
         // The app changed: write its value into the matrix.
         const out = sheetValue(working, f, input.options[optionKey(block.tab, block.cols[f]!)], ctx);
         if ("skip" in out) {
@@ -887,8 +911,23 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
       }
     }
 
-    const link: MatrixLink = { sid: sheet.sid, tab: row.tab, col: row.col, row: row.row, state: "linked", s, ...(Object.keys(a).length ? { a } : {}), at: now };
     const changedKeys = Object.keys(working).filter((k) => JSON.stringify(working[k as keyof RequestItem]) !== JSON.stringify(item[k as keyof RequestItem]));
+
+    // Cancelled in the app: its row leaves the matrix, as if someone had deleted it there. Only the
+    // block's own cells are emptied: another period's block may share the sheet row.
+    if (appCancelled && !first) {
+      plan.writes.length = writesBefore;
+      plan.entries.length = entriesBefore;
+      plan.writes.push({ tab: row.tab, row: row.row, col: block.start, span: block.end - block.start, value: { t: "clear" } });
+      const gone: MatrixLink = { sid: sheet.sid, tab: row.tab, col: row.col, row: row.row, state: "missing", cleared: true, s, at: now };
+      plan.updates.push({ id: item.id, version: item.version, set: pickKeys(working, changedKeys), expect: pickKeys(item, changedKeys), matrix: gone });
+      plan.activity.push(act(item.id, now, "edited", "Request dibatalkan di aplikasi, jadi barisnya dikosongkan dari Content Matrix."));
+      plan.entries.push({ type: "removed", requestId: item.id, code: item.code, title: item.title, detail: `Dikosongkan dari ${row.tab}, baris ${row.row}` });
+      plan.counts.removed++;
+      return;
+    }
+
+    const link: MatrixLink = { sid: sheet.sid, tab: row.tab, col: row.col, row: row.row, state: "linked", s, ...(Object.keys(a).length ? { a } : {}), at: now };
     const relinked = !linkEquals(item.matrix, link);
     if (!changedKeys.length && !relinked) return;
     plan.updates.push({ id: item.id, version: item.version, set: pickKeys(working, changedKeys), expect: pickKeys(item, changedKeys), matrix: link });
@@ -1057,6 +1096,7 @@ export const SYNC_ENTRY_LABEL: Record<SyncEntryType, string> = {
   new_app: "Request baru dari matrix",
   new_sheet: "Ditambahkan ke matrix",
   missing: "Hilang dari matrix",
+  removed: "Dihapus dari matrix",
   found: "Ditemukan lagi",
   conflict: "Bentrok, matrix dipakai",
   issue: "Perlu dicek",

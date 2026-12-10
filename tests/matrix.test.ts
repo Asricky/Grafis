@@ -203,12 +203,13 @@ class FakeMatrix implements MatrixApi {
       const u = req.updateCells;
       const tab = this.tabs.find((t) => t.sheetId === u.start.sheetId)!;
       if (u.start.rowIndex >= tab.rowCount) throw new Error("write past the end of the tab");
-      const value = u.rows[0].values[0];
-      const uv = value.userEnteredValue;
-      const cell: FakeCell = !uv ? { v: null } : "numberValue" in uv ? { v: uv.numberValue, date: true } : { v: uv.stringValue };
-      const link = value.textFormatRuns?.[0]?.format?.link?.uri;
-      if (link) cell.link = link;
-      (tab.rows[u.start.rowIndex] ??= [])[u.start.columnIndex] = cell;
+      (u.rows[0].values as Array<Record<string, any>>).forEach((value, i) => {
+        const uv = value.userEnteredValue;
+        const cell: FakeCell = !uv ? { v: null } : "numberValue" in uv ? { v: uv.numberValue, date: true } : { v: uv.stringValue };
+        const link = value.textFormatRuns?.[0]?.format?.link?.uri;
+        if (link) cell.link = link;
+        (tab.rows[u.start.rowIndex] ??= [])[u.start.columnIndex + i] = cell;
+      });
     }
     return {};
   }
@@ -463,15 +464,68 @@ describe("Content Matrix sync", () => {
     expect((await sync()).entries).toEqual([]);
   });
 
-  it("leaves alone a request an admin reopened after its row went missing", async () => {
+  it("adds a request back to the matrix when an admin reopens it after its row was deleted", async () => {
     await sync();
     fake.tab(CONTENT).rows.splice(7, 1);
     await sync();
     const rekap = await byTitle("Rekap Kegiatan Bulanan");
     await store.updateRequest(rekap.id, null, (cur) => ({ next: { ...cur, status: "in_progress" } }));
     const status = await sync();
-    expect((await byTitle("Rekap Kegiatan Bulanan")).status).toBe("in_progress");
-    expect(status.entries).toEqual([]);
+    expect(status.counts.appended).toBe(1);
+    const back = await byTitle("Rekap Kegiatan Bulanan");
+    expect(back.status).toBe("in_progress");
+    expect(back.matrix).toMatchObject({ state: "linked", row: 10 });
+    expect(back.matrix?.was).toBeUndefined();
+    expect(fake.cell(CONTENT, 10, 0)?.v).toBe("Rekap Kegiatan Bulanan");
+    expect((await sync()).entries).toEqual([]);
+  });
+
+  it("empties only the request's own block when it is cancelled in the app", async () => {
+    await sync();
+    const rekap = await byTitle("Rekap Kegiatan Bulanan");
+    fake.set(CONTENT, 8, COL["Nomor HP PJ"]!, t("0800 0000 0000"));
+    await store.updateRequest(rekap.id, null, (cur) => ({ next: { ...cur, status: "cancelled" } }));
+    const status = await sync();
+    expect(status.counts).toMatchObject({ removed: 1, created: 0, missing: 0, pushed: 0 });
+    for (let c = 0; c < HEADERS.length; c++) expect(fake.cell(CONTENT, 8, c)?.v ?? null).toBe(null);
+    // The JAN - FEB block beside it, in the same sheet row, keeps its request.
+    expect(fake.cell(CONTENT, 8, B2)?.v).toBe("Ucapan Tahun Baru");
+    const after = await byTitle("Rekap Kegiatan Bulanan");
+    expect(after.status).toBe("cancelled");
+    expect(after.matrix).toMatchObject({ state: "missing", cleared: true });
+    // The rows below stay where they were.
+    expect((await byTitle("Poster Lomba")).matrix).toMatchObject({ row: 9, state: "linked" });
+    expect((await sync()).entries).toEqual([]);
+    // A new row typed with the same title later is a new request, not the cancelled one.
+    line(["Rekap Kegiatan Bulanan", "Program Rutin", "Exconn", "Raya"], 0, fake.tab(CONTENT).rows[7]!);
+    expect((await sync()).counts.created).toBe(1);
+    expect((await byTitle("Rekap Kegiatan Bulanan")).status).toBe("cancelled");
+  });
+
+  it("adds the row back when an admin reopens a request cancelled in the app", async () => {
+    await sync();
+    const rekap = await byTitle("Rekap Kegiatan Bulanan");
+    await store.updateRequest(rekap.id, null, (cur) => ({ next: { ...cur, status: "cancelled" } }));
+    await sync();
+    await store.updateRequest(rekap.id, null, (cur) => ({ next: { ...cur, status: "in_progress" } }));
+    const status = await sync();
+    expect(status.entries.find((e) => e.type === "new_sheet")?.detail).toMatch(/^Ditambahkan lagi/);
+    const back = await byTitle("Rekap Kegiatan Bulanan");
+    expect(back.matrix).toMatchObject({ state: "linked", row: 11 });
+    expect(back.matrix?.cleared).toBeUndefined();
+    expect(fake.cell(CONTENT, 11, 0)?.v).toBe("Rekap Kegiatan Bulanan");
+    expect(fake.cell(CONTENT, 11, COL["Status"]!)?.v).toBe("OnGoing");
+    expect((await sync()).entries).toEqual([]);
+  });
+
+  it("keeps the row and writes Reject when the app rejects a request", async () => {
+    await sync();
+    const rekap = await byTitle("Rekap Kegiatan Bulanan");
+    await store.updateRequest(rekap.id, null, (cur) => ({ next: { ...cur, status: "rejected" } }));
+    const status = await sync();
+    expect(status.counts.removed).toBe(0);
+    expect(fake.cell(CONTENT, 8, 0)?.v).toBe("Rekap Kegiatan Bulanan");
+    expect(fake.cell(CONTENT, 8, COL["Status"]!)?.v).toBe("Reject");
   });
 
   it("stops an automatic run that would cancel more than five requests at once", async () => {
