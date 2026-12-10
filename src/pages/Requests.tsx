@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
-import { ArrowDownUp, Calendar, CalendarArrowDown, CalendarArrowUp, CalendarRange, ClipboardList, ClockArrowDown, ClockArrowUp, ListFilter, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDownUp, Calendar, CalendarArrowDown, CalendarArrowUp, CalendarRange, ClipboardList, ClockArrowDown, ClockArrowUp, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { OPEN_STATUSES, STATUS_INFO, type Status } from "../../shared/constants";
 import { todayWIB, wibDateOf } from "../../shared/dates";
 import { isEscalated, isOverdue, type Policy } from "../../shared/policy";
@@ -161,8 +161,8 @@ export default function Requests() {
     return [...list].sort(compare(sort));
   }, [base, filter, sort, today, policy]);
 
-  // Statuses with nothing in them only add noise; keep the default and the current one.
-  const statusOptions: DropdownOption<Filter>[] = (isAdmin ? ADMIN_FILTERS : PJ_FILTERS)
+  // Chips with nothing in them only add noise; keep the default and the current one.
+  const chipOptions = (isAdmin ? ADMIN_FILTERS : PJ_FILTERS)
     .map((o) => ({ ...o, count: base.filter((r) => matches(r, o.value, today, policy)).length }))
     .filter((o) => query.isPending || o.count > 0 || o.value === fallback || o.value === filter)
     .map((o) => ({ value: o.value, label: o.label, count: query.isPending ? undefined : o.count }));
@@ -176,8 +176,8 @@ export default function Requests() {
       <TopBar title={isAdmin ? "Antrean" : "Request"} subtitle={isAdmin ? "Semua request dari semua divisi" : "Brief dan desain yang kamu ajukan"} />
 
       <div className="space-y-4">
-        {/* One toolbar of white chips: search, status, period, sort, then the filter button. On a
-            phone the pickers drop below the search: status across the row, then period and sort. */}
+        {/* One toolbar of white chips: search, period, sort, then the filter button. On a phone the
+            pickers drop to their own row, two across. */}
         <div className="flex flex-wrap items-center gap-2">
           <SearchBox value={q} onChange={(v) => set({ q: v })} />
           {isAdmin && (
@@ -193,14 +193,6 @@ export default function Requests() {
             </span>
           )}
           <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto">
-          <Dropdown
-            label="Status"
-            icon={<ListFilter className="size-4" />}
-            value={filter}
-            onChange={(v) => set({ status: v === fallback ? "" : v })}
-            options={statusOptions}
-            triggerClassName={cx(PICKER, "col-span-2")}
-          />
           <Dropdown
             label="Periode"
             icon={<CalendarRange className="size-4" />}
@@ -227,6 +219,10 @@ export default function Requests() {
             ]}
             className="sm:max-w-md"
           />
+        )}
+
+        {(chipOptions.length > 1 || filter !== fallback) && (
+          <Chips label="Status" scroll value={filter} onChange={(v) => set({ status: v === fallback ? "" : v })} options={chipOptions} />
         )}
 
         {(dept || onlyMine) && (
