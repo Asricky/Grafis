@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { CalendarDays, Check, ClipboardCheck, FileUp, Inbox, Plus, Search, Settings2, TriangleAlert, Users } from "lucide-react";
+import { CalendarDays, Check, ClipboardCheck, FileUp, Inbox, LayoutGrid, Plus, Search, Settings2, TriangleAlert, Users } from "lucide-react";
 import { FORMATS, OPEN_STATUSES, STATUS_INFO, type Status } from "../../shared/constants";
 import { addDays, todayWIB, weekStart, wibDateOf } from "../../shared/dates";
 import { earliestPublishDate, isEscalated, isOverdue, serviceOpen, type Policy } from "../../shared/policy";
@@ -12,7 +12,6 @@ import { divisionCounts } from "../lib/divisions";
 import { TopBar } from "../components/TopBar";
 import { DivisionTable, FormatBars, MonthlyChart } from "../components/Dashboard";
 import {
-  ChipRows,
   HeroPill,
   HomeHero,
   MorphPanel,
@@ -23,7 +22,6 @@ import {
   StatusCard,
   StatTiles,
   useMorphPanel,
-  type ChipItem,
   type PillTone,
 } from "../components/HomeKit";
 import { Button, buttonClass, ButtonLink, cx, IconButton, Notice, SectionLink, SectionTitle, Skeleton, Tabs } from "../components/ui";
@@ -52,6 +50,33 @@ function FormatPicker({ labelledBy }: { labelledBy: string }) {
       icon={
         <span className="inline-flex size-10 items-center justify-center rounded-full bg-block-mint text-on-block">
           <Plus className="size-5" />
+        </span>
+      }
+      triggerClassName="press h-14 w-full rounded-full bg-surface pr-5 pl-2 text-body font-semibold text-ink ring-1 ring-line transition-colors duration-200 hover:bg-surface-hover"
+    />
+  );
+}
+
+interface Shortcut {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  count?: number;
+}
+
+/** The admin's shortcuts as one button, with the counts that wait behind them inside the menu. */
+function ShortcutPicker({ items, labelledBy }: { items: Shortcut[]; labelledBy: string }) {
+  const navigate = useNavigate();
+  return (
+    <Dropdown
+      value=""
+      onChange={(to) => navigate(to, { viewTransition: true })}
+      options={items.map((i) => ({ value: i.to, label: i.label, icon: i.icon, count: i.count }))}
+      placeholder="Pilih pintasan"
+      labelledBy={labelledBy}
+      icon={
+        <span className="inline-flex size-10 items-center justify-center rounded-full bg-block-sky text-on-block">
+          <LayoutGrid className="size-5" />
         </span>
       }
       triggerClassName="press h-14 w-full rounded-full bg-surface pr-5 pl-2 text-body font-semibold text-ink ring-1 ring-line transition-colors duration-200 hover:bg-surface-hover"
@@ -393,12 +418,12 @@ function AdminHome() {
     pill = { tone: "mint", badge: <Check className="size-5" />, to: "/requests", text: "Antrean brief bersih. Pantau desain yang berjalan" };
   }
 
-  const shortcuts: ChipItem[] = [
-    { to: "/requests?status=submitted", label: "Brief baru", icon: <Inbox className="size-[18px]" />, tint: "mint", count: fresh },
-    { to: "/requests?status=attention", label: "Perlu perhatian", icon: <TriangleAlert className="size-[18px]" />, tint: "amber", count: attention.length },
-    { to: "/requests?mine=1", label: "Tugas saya", icon: <ClipboardCheck className="size-[18px]" />, tint: "sky", count: tasks.length },
-    { to: "/calendar", label: "Kalender", icon: <CalendarDays className="size-[18px]" />, tint: "sky" },
-    { to: "/requests/new", label: "Buat request", icon: <Plus className="size-[18px]" />, tint: "mint" },
+  const shortcuts: Shortcut[] = [
+    { to: "/requests?status=submitted", label: "Brief baru", icon: <Inbox className="size-[18px]" />, count: fresh },
+    { to: "/requests?status=attention", label: "Perlu perhatian", icon: <TriangleAlert className="size-[18px]" />, count: attention.length },
+    { to: "/requests?mine=1", label: "Tugas saya", icon: <ClipboardCheck className="size-[18px]" />, count: tasks.length },
+    { to: "/calendar", label: "Kalender", icon: <CalendarDays className="size-[18px]" /> },
+    { to: "/requests/new", label: "Buat request", icon: <Plus className="size-[18px]" /> },
     { to: "/admin/import", label: "Impor Content Matrix", icon: <FileUp className="size-[18px]" /> },
     { to: "/admin/users", label: "Pengguna", icon: <Users className="size-[18px]" />, count: pendingUsers || undefined },
     { to: "/admin/settings", label: "Pengaturan", icon: <Settings2 className="size-[18px]" /> },
@@ -420,7 +445,7 @@ function AdminHome() {
 
       {!!pendingUsers && (
         <Notice tone="amber" title={`${pendingUsers} akun baru menunggu persetujuan`}>
-          <p>Sampai disetujui, mereka hanya melihat request miliknya sendiri.</p>
+          <p>Sampai disetujui, mereka hanya melihat layar tunggu.</p>
           <Link to="/admin/users" viewTransition className="inline-flex h-11 items-center font-semibold text-ink underline underline-offset-4">
             Buka Pengguna
           </Link>
@@ -453,7 +478,7 @@ function AdminHome() {
 
           <section aria-labelledby="home-shortcuts">
             <SectionTitle id="home-shortcuts" title="Pintasan" />
-            <ChipRows label="Pintasan admin" items={shortcuts} />
+            <ShortcutPicker labelledBy="home-shortcuts" items={shortcuts} />
           </section>
 
           <Insights items={items} today={today} pending={all.isPending} />

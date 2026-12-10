@@ -10,6 +10,8 @@ export interface DropdownOption<T extends string = string> {
   icon?: ReactNode;
   /** Draws a divider above this option, as the reference sets Sign out apart. */
   separated?: boolean;
+  /** A number after the label, such as how many briefs wait behind a shortcut. Hidden at 0. */
+  count?: number;
 }
 
 /**
@@ -229,6 +231,9 @@ export function Dropdown<T extends string>({
           </span>
         )}
         <span className={join("min-w-0 flex-1 truncate", !selected && "text-muted")}>{selected?.label ?? placeholder ?? ""}</span>
+        {selected?.count !== undefined && (
+          <span className="ml-2 shrink-0 rounded-full bg-current/10 px-2 py-0.5 font-mono text-label font-medium tabular">{selected.count}</span>
+        )}
         <svg className={join("ml-2 size-4 shrink-0 transition-transform duration-200", open && "rotate-180")} viewBox="0 0 16 16" fill="none" aria-hidden>
           <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
@@ -269,6 +274,7 @@ export function Dropdown<T extends string>({
                       </span>
                     )}
                     <span className="min-w-0 flex-1 truncate pr-2">{o.label}</span>
+                    {!!o.count && <span className="rounded-full bg-gray-soft px-2 py-0.5 font-mono text-label font-medium tabular text-ink-soft">{o.count}</span>}
                     <Check className={join("size-4 shrink-0 text-orbit-deep", !isSelected && "invisible")} strokeWidth={2.4} aria-hidden />
                   </div>
                 </li>

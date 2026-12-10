@@ -311,60 +311,6 @@ export function NextUp({ items, today, empty }: { items: RequestItem[]; today: s
 }
 
 // ---------------------------------------------------------------------------
-// Chips
-
-export interface ChipItem {
-  to: string;
-  label: string;
-  icon: ReactNode;
-  /** Tints the icon's circle. */
-  tint?: "mint" | "sky" | "amber" | "plain";
-  count?: number;
-}
-
-const TINT: Record<NonNullable<ChipItem["tint"]>, string> = {
-  mint: "bg-block-mint text-on-block",
-  sky: "bg-block-sky text-on-block",
-  amber: "bg-block-amber text-on-block",
-  plain: "bg-gray-soft text-ink",
-};
-
-/**
- * Round chips in two staggered rows that scroll sideways on a phone, as in the reference's
- * services. From 1024px they wrap instead.
- */
-export function ChipRows({ items, label }: { items: ChipItem[]; label: string }) {
-  const half = Math.ceil(items.length / 2);
-  const rows = [items.slice(0, half), items.slice(half)];
-  return (
-    <nav aria-label={label} className="no-scrollbar -mx-5 overflow-x-auto overscroll-x-contain px-5 pb-1 sm:-mx-6 sm:px-6 lg:mx-0 lg:overflow-visible lg:px-0">
-      <div className="flex w-max flex-col gap-2.5 lg:w-auto lg:flex-row lg:flex-wrap">
-        {rows.map((row, r) => (
-          <ul key={r} className="flex gap-2.5 lg:contents">
-            {row.map((c, i) => (
-              <li key={c.to} className="animate-rise-in" style={{ animationDelay: `${240 + (r * half + i) * 30}ms` }}>
-                <Link
-                  to={c.to}
-                  viewTransition
-                  className="press inline-flex h-12 items-center gap-2.5 rounded-full bg-surface py-1.5 pr-4 pl-1.5 text-sm font-semibold whitespace-nowrap text-ink ring-1 ring-line transition-colors duration-200 hover:bg-surface-hover"
-                >
-                  <span aria-hidden className={cx("inline-flex size-9 shrink-0 items-center justify-center rounded-full", TINT[c.tint ?? "plain"])}>
-                    {c.icon}
-                  </span>
-                  {c.label}
-                  {!!c.count && <span className="rounded-full bg-gray-soft px-2 py-0.5 font-mono text-label font-medium tabular text-ink-soft">{c.count}</span>}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ))}
-      </div>
-    </nav>
-  );
-}
-
-/** A format chip: its icon, tinted mint for content and sky for everything else. */
-// ---------------------------------------------------------------------------
 // Schedule
 
 /** The date set as a poster: the day huge, the month and weekday beside it, the format faint. */
