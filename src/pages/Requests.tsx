@@ -47,6 +47,8 @@ function compare(sort: Sort) {
 const PICKER = cx(
   "h-11 min-w-0 rounded-full bg-chip px-3.5 text-meta font-semibold text-on-chip ring-1 ring-black/5 outline-none",
   "transition-[box-shadow,background-color] duration-200 hover:bg-chip/85 focus-visible:ring-2 focus-visible:ring-brand-blue aria-expanded:ring-2 aria-expanded:ring-brand-blue",
+  // Two pickers share a phone row; under 400px the leading icon goes so "Semua periode" is not cut.
+  "max-[399px]:[&>span[aria-hidden]]:hidden",
 );
 
 type Filter = "active" | "action" | "attention" | "closed" | "all" | Status;
@@ -97,8 +99,8 @@ const PJ_FILTERS: Array<{ value: Filter; label: string }> = [
 
 function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <label className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-full bg-surface pr-1.5 pl-4 ring-1 ring-line transition-shadow duration-200 focus-within:ring-2 focus-within:ring-orbit">
-      <Search className="size-5 shrink-0 text-muted" aria-hidden />
+    <label className="flex h-11 min-w-0 flex-1 items-center gap-3 rounded-full bg-chip pr-1 pl-4 text-on-chip ring-1 ring-black/5 transition-shadow duration-200 focus-within:ring-2 focus-within:ring-brand-blue md:min-w-60">
+      <Search className="size-5 shrink-0" aria-hidden />
       <span className="sr-only">Cari request</span>
       <input
         type="search"
@@ -106,10 +108,10 @@ function SearchBox({ value, onChange }: { value: string; onChange: (v: string) =
         onChange={(e) => onChange(e.target.value)}
         placeholder="Cari judul, kode, atau proker"
         enterKeyHint="search"
-        className="h-full w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
+        className="h-full w-full min-w-0 bg-transparent text-base outline-none placeholder:text-on-chip/65 [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
-        <IconButton label="Hapus pencarian" variant="ghost" size={36} onClick={() => onChange("")} className="animate-fade-in">
+        <IconButton label="Hapus pencarian" variant="ghost" size={36} onClick={() => onChange("")} className="text-on-chip animate-fade-in hover:bg-black/5">
           <X className="size-4" />
         </IconButton>
       )}
@@ -174,11 +176,13 @@ export default function Requests() {
       <TopBar title={isAdmin ? "Antrean" : "Request"} subtitle={isAdmin ? "Semua request dari semua divisi" : "Brief dan desain yang kamu ajukan"} />
 
       <div className="space-y-4">
-        <div className="flex items-center gap-2">
+        {/* One toolbar of white chips: search, period, sort, then the filter button. On a phone the
+            pickers drop to their own row, two across. */}
+        <div className="flex flex-wrap items-center gap-2">
           <SearchBox value={q} onChange={(v) => set({ q: v })} />
           {isAdmin && (
-            <span className="relative shrink-0">
-              <IconButton label="Saring divisi dan tugas" variant={extraFilters ? "primary" : "soft"} size={48} onClick={() => setFiltersOpen(true)}>
+            <span className="relative shrink-0 md:order-last">
+              <IconButton label="Saring divisi dan tugas" variant={extraFilters ? "primary" : "white"} size={44} onClick={() => setFiltersOpen(true)}>
                 <SlidersHorizontal className="size-5" />
               </IconButton>
               {extraFilters > 0 && (
@@ -188,9 +192,7 @@ export default function Requests() {
               )}
             </span>
           )}
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto">
           <Dropdown
             label="Periode"
             icon={<CalendarRange className="size-4" />}
@@ -203,6 +205,7 @@ export default function Requests() {
             triggerClassName={PICKER}
           />
           <Dropdown label="Urutkan" icon={<ArrowDownUp className="size-4" />} value={sort} onChange={(v) => set({ sort: v === "new" ? "" : v })} options={SORTS} triggerClassName={PICKER} />
+          </div>
         </div>
 
         {!isAdmin && me.department && (

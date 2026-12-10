@@ -1,0 +1,158 @@
+/*
+ * Home, after the user's mobile reference video: a colour field behind the greeting, and cards
+ * that grow into the panel they open. Colours come from the tokens in
+ * `src/styles.css`; this file only arranges them.
+ */
+
+/* The colour field behind the greeting: three soft lights in the brand colours that drift
+   slowly and fade into the page below. Text sits on it in the page's own ink, so the lights stay
+   pale by day and dim at night. */
+.hero-field {
+  position: absolute;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  --hero-1: color-mix(in oklab, var(--color-brand-mint) 78%, transparent);
+  --hero-2: color-mix(in oklab, var(--color-block-sky) 88%, transparent);
+  --hero-3: color-mix(in oklab, var(--color-brand-blue) 30%, transparent);
+}
+.theme-night .hero-field {
+  --hero-1: color-mix(in oklab, var(--color-brand-mint) 46%, transparent);
+  --hero-2: color-mix(in oklab, var(--color-brand-blue) 88%, transparent);
+  --hero-3: color-mix(in oklab, var(--color-brand-blue) 40%, transparent);
+}
+.hero-field > span {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.hero-field > span:nth-child(1) {
+  width: max(380px, 70%);
+  left: -26%;
+  top: -22%;
+  background: radial-gradient(closest-side, var(--hero-1), transparent);
+  animation: hero-drift-a 17s ease-in-out infinite alternate;
+}
+.hero-field > span:nth-child(2) {
+  width: max(400px, 74%);
+  right: -30%;
+  top: -18%;
+  background: radial-gradient(closest-side, var(--hero-2), transparent);
+  animation: hero-drift-b 21s ease-in-out infinite alternate;
+}
+.hero-field > span:nth-child(3) {
+  width: max(320px, 54%);
+  left: 18%;
+  top: 14%;
+  background: radial-gradient(closest-side, var(--hero-3), transparent);
+  animation: hero-drift-c 25s ease-in-out infinite alternate;
+}
+@keyframes hero-drift-a {
+  to {
+    transform: translate(10%, 9%) scale(1.12);
+  }
+}
+@keyframes hero-drift-b {
+  to {
+    transform: translate(-12%, 12%) scale(0.92);
+  }
+}
+@keyframes hero-drift-c {
+  to {
+    transform: translate(-14%, -6%) scale(1.18);
+  }
+}
+
+/* What morphs: a card and the panel it opens share a name during the transition. */
+.morph-item {
+  view-transition-class: morph;
+}
+.morph-scrim {
+  view-transition-name: morph-scrim;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The page itself holds still; the open panel's scrim fades over it. */
+  html[data-nav="morph"]::view-transition-old(root) {
+    animation: none;
+    display: none;
+  }
+  html[data-nav="morph"]::view-transition-new(root) {
+    animation: none;
+  }
+  /* One quick, settled move: the box finishes in 380ms without a long crawl at the end. */
+  /* The scrim only exists in the open state, so the browser stacks its snapshot last, over the
+     card that is growing. Lift the card above it, or it morphs blurred and snaps sharp at the end. */
+  ::view-transition-group(morph-scrim) {
+    z-index: 1;
+  }
+  ::view-transition-group(*.morph) {
+    z-index: 2;
+    animation-duration: 380ms;
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    border-radius: var(--radius-card);
+    overflow: clip;
+  }
+  /* Both pictures keep their size and stay pinned to the top while the box between them grows,
+     so the card's text never stretches. */
+  ::view-transition-old(*.morph),
+  ::view-transition-new(*.morph) {
+    height: 100%;
+    object-fit: none;
+    object-position: 50% 0;
+  }
+  /* A true cross-fade: one fades out exactly as the other fades in, over the same span, so the
+     box never turns see-through halfway (that dip read as a pause). */
+  ::view-transition-old(*.morph) {
+    animation: morph-out 170ms linear both;
+  }
+  ::view-transition-new(*.morph) {
+    animation: morph-in 170ms linear both;
+  }
+  ::view-transition-new(morph-scrim):only-child {
+    animation: morph-in 260ms ease-out both;
+  }
+  ::view-transition-old(morph-scrim):only-child {
+    animation: morph-out 220ms ease-in both;
+  }
+  /* The browser moves the scrim's backdrop blur onto its group, where the image's fade can't
+     reach it: left alone it would sit at full strength and vanish in one frame when the panel
+     closes. Fade the blur with the tint, the same length and curve. */
+  html[data-morph="open"]::view-transition-group(morph-scrim) {
+    animation: scrim-blur-in 260ms ease-out both;
+  }
+  html[data-morph="close"]::view-transition-group(morph-scrim) {
+    animation: scrim-blur-out 220ms ease-in both;
+  }
+}
+
+@keyframes scrim-blur-in {
+  from {
+    -webkit-backdrop-filter: blur(0);
+    backdrop-filter: blur(0);
+  }
+}
+@keyframes scrim-blur-out {
+  to {
+    -webkit-backdrop-filter: blur(0);
+    backdrop-filter: blur(0);
+  }
+}
+@keyframes morph-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes morph-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-field > span {
+    animation: none;
+  }
+}

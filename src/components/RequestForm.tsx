@@ -134,12 +134,15 @@ function OptionCard({
   title,
   body,
   icon,
+  tint,
 }: {
   selected: boolean;
   onClick: () => void;
   title: string;
   body: string;
   icon: React.ReactNode;
+  /** The kind's colour, as on Home's chips: mint for content, sky for everything else. */
+  tint: string;
 }) {
   return (
     <button
@@ -148,11 +151,11 @@ function OptionCard({
       aria-checked={selected}
       onClick={onClick}
       className={cx(
-        "press relative flex w-full items-start gap-3 rounded-card bg-surface p-4 text-left transition-[box-shadow] duration-200",
-        selected ? "shadow-raised ring-2 ring-orbit" : "ring-1 ring-line hover:ring-ice-strong",
+        "press relative flex w-full items-start gap-3 rounded-card p-4 text-left transition-[box-shadow,background-color] duration-200",
+        selected ? "bg-raised shadow-raised ring-2 ring-accent" : "bg-surface ring-1 ring-line hover:bg-surface-hover",
       )}
     >
-      <span className={cx("inline-flex size-11 shrink-0 items-center justify-center rounded-tile transition-colors duration-200", selected ? "bg-accent text-on-accent" : "bg-ice text-orbit-deep")}>{icon}</span>
+      <span className={cx("inline-flex size-11 shrink-0 items-center justify-center rounded-full text-on-block", tint)}>{icon}</span>
       <span className="min-w-0 flex-1 pr-6">
         <span className="block text-body font-bold">{title}</span>
         <span className="mt-0.5 block text-meta text-muted">{body}</span>
@@ -176,7 +179,7 @@ export function KindSection({ form, set, errors, policy }: { form: FormState; se
   return (
     <div className="space-y-7">
       <section>
-        <h3 className="mb-3 text-title font-bold">Jenis request</h3>
+        <h3 className="title-block mb-3">Jenis request</h3>
         <div role="radiogroup" aria-label="Jenis request" aria-invalid={errors.kind ? true : undefined} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <OptionCard
             selected={form.kind === "content"}
@@ -184,6 +187,7 @@ export function KindSection({ form, set, errors, policy }: { form: FormState; se
             title={KIND_LABEL.content}
             body="Feed, story, reels, TikTok, dan live report untuk akun GenBI."
             icon={<FormatIcon format="ig_feed" />}
+            tint="bg-block-mint"
           />
           <OptionCard
             selected={form.kind === "non_content"}
@@ -191,12 +195,13 @@ export function KindSection({ form, set, errors, policy }: { form: FormState; se
             title={KIND_LABEL.non_content}
             body="Poster, banner, sertifikat, virtual background, dan desain acara lain."
             icon={<FormatIcon format="poster" />}
+            tint="bg-block-sky"
           />
         </div>
       </section>
 
       <section>
-        <h3 className="mb-3 text-title font-bold">Format</h3>
+        <h3 className="title-block mb-3">Format</h3>
         <div role="radiogroup" aria-label="Format" aria-invalid={errors.format ? true : undefined} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {formats.map((f) => {
             const on = form.format === f.code;
@@ -208,16 +213,24 @@ export function KindSection({ form, set, errors, policy }: { form: FormState; se
                 aria-checked={on}
                 onClick={() => set({ format: f.code, slides: f.code === "ig_single" ? form.slides.slice(0, 1) : form.slides })}
                 className={cx(
-                  "press flex min-h-[88px] min-w-0 flex-col items-start gap-2.5 rounded-tile p-3.5 text-left ring-1 transition-colors duration-200",
-                  on ? "bg-accent text-on-accent ring-accent" : "bg-surface text-ink ring-line hover:ring-ice-strong",
+                  "press relative flex min-h-[96px] min-w-0 flex-col items-start gap-2.5 rounded-tile p-3 text-left text-ink transition-[box-shadow,background-color] duration-200",
+                  on ? "bg-raised shadow-raised ring-2 ring-accent" : "bg-surface ring-1 ring-line hover:bg-surface-hover",
                 )}
               >
-                <FormatIcon format={f.code} className={cx("size-5", on ? "text-on-accent" : "text-orbit")} />
-                <span className="min-w-0">
-                  <span className="block text-sm leading-tight font-bold break-words">{f.label}</span>
-                  {f.code === "ig_feed" && <span className={cx("mt-0.5 block text-label", on ? "text-on-accent" : "text-muted")}>Maks {policy.feedSlideCap} slide</span>}
-                  {f.liveReport && <span className={cx("mt-0.5 block text-label", on ? "text-on-accent" : "text-muted")}>Kabari H-{policy.liveNoticeDays}</span>}
+                {/* Tinted like the format chips on Home: mint for content, sky for the rest. */}
+                <span aria-hidden className={cx("inline-flex size-9 items-center justify-center rounded-full text-on-block", f.kind === "content" ? "bg-block-mint" : "bg-block-sky")}>
+                  <FormatIcon format={f.code} className="size-[18px]" />
                 </span>
+                <span className="min-w-0 pr-5">
+                  <span className="block text-sm leading-tight font-semibold break-words">{f.label}</span>
+                  {f.code === "ig_feed" && <span className="mt-0.5 block text-label text-muted">Maks {policy.feedSlideCap} slide</span>}
+                  {f.liveReport && <span className="mt-0.5 block text-label text-muted">Kabari H-{policy.liveNoticeDays}</span>}
+                </span>
+                {on && (
+                  <span className="absolute top-3 right-3 inline-flex size-5 items-center justify-center rounded-full bg-accent text-on-accent animate-pop-in">
+                    <Check className="size-3" strokeWidth={3} />
+                  </span>
+                )}
               </button>
             );
           })}
@@ -227,7 +240,7 @@ export function KindSection({ form, set, errors, policy }: { form: FormState; se
 
       {form.kind === "content" && (
         <section>
-          <h3 className="mb-3 text-title font-bold">Layanan</h3>
+          <h3 className="title-block mb-3">Layanan</h3>
           <div role="radiogroup" aria-label="Layanan" aria-invalid={errors.service ? true : undefined} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <OptionCard
               selected={form.service === "design"}
@@ -235,6 +248,7 @@ export function KindSection({ form, set, errors, policy }: { form: FormState; se
               title="Desain dan unggah"
               body={`Tim DCM mendesain dari brief kamu, lalu mengunggah. Butuh ${policy.leadWorkdays} hari kerja.`}
               icon={<Wand2 className="size-5" />}
+              tint="bg-block-amber"
             />
             <OptionCard
               selected={form.service === "upload_only"}
@@ -242,6 +256,7 @@ export function KindSection({ form, set, errors, policy }: { form: FormState; se
               title="Unggah saja"
               body="Desain sudah jadi dari divisi. DCM mengecek lalu mengunggah sesuai jadwal."
               icon={<Upload className="size-5" />}
+              tint="bg-block-sky"
             />
           </div>
           {errors.service && <p className="mt-2 text-meta font-medium text-coral animate-fade-in">{errors.service}</p>}

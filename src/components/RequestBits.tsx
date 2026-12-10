@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import {
   Award,
   CalendarClock,
+  ChevronRight,
   Clapperboard,
   ExternalLink,
   Eye,
@@ -29,9 +30,10 @@ import {
 } from "lucide-react";
 import { FORMAT_BY_CODE, formatLabel } from "../../shared/constants";
 import { describeLink, type LinkKind } from "../../shared/links";
+import { todayWIB } from "../../shared/dates";
 import { isEscalated, isOverdue, type Policy } from "../../shared/policy";
 import type { RequestItem } from "../../shared/types";
-import { due, fmtDayMonth, fmtRange } from "../lib/format";
+import { due, fmtDayMonth, fmtRange, fmtWeekday } from "../lib/format";
 import { MiniTrack } from "./Track";
 import { Avatar, cx, Pill, Skeleton, StatusPill } from "./ui";
 
@@ -72,6 +74,52 @@ export function FormatTile({ format, size = 44, className }: { format: string; s
   );
 }
 
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+/**
+ * A publish date set like a wall calendar: the day large in the title face, the month and weekday
+ * beside it, on mint for content and sky for everything else. Home's schedule cards, the request
+ * list and the detail page all show a date this way.
+ */
+export function DatePoster({ date, format, size = "md", className }: { date: string; format: string; size?: "sm" | "md" | "lg"; className?: string }) {
+  const content = FORMAT_BY_CODE[format]?.kind !== "non_content";
+  const day = Number(date.slice(8, 10));
+  const month = MONTH_SHORT[Number(date.slice(5, 7)) - 1] ?? "";
+  const tint = content ? "bg-block-mint" : "bg-block-sky";
+  if (size === "sm") {
+    return (
+      <span aria-hidden className={cx("flex size-16 shrink-0 flex-col items-center justify-center rounded-[18px] text-on-block", tint, className)}>
+        <span className="font-display text-[30px] leading-7 font-semibold tabular">{day}</span>
+        <span className="font-display text-[13px] leading-4 font-semibold uppercase">{month}</span>
+      </span>
+    );
+  }
+  const large = size === "lg";
+  const box = cx("relative flex shrink-0 overflow-hidden text-on-block", tint, large ? "h-40 rounded-[24px] p-5" : "h-28 rounded-[22px] p-3.5", className);
+  const mark = <FormatIcon format={format} className={cx("absolute opacity-25", large ? "-right-3 -bottom-4 size-32" : "-right-2 -bottom-3 size-20")} />;
+  if (!date) {
+    return (
+      <span aria-hidden className={box}>
+        <span className={cx("max-w-[10ch] self-end font-display font-semibold uppercase", large ? "text-[34px] leading-8" : "text-[22px] leading-6")}>Belum dijadwalkan</span>
+        {mark}
+      </span>
+    );
+  }
+  return (
+    <span aria-hidden className={box}>
+      <span className={cx("font-display font-semibold tabular", large ? "text-[96px] leading-[76px]" : "text-[64px] leading-[52px]")}>{day}</span>
+      <span className={cx("ml-2 flex flex-col", large ? "pt-2" : "pt-1")}>
+        <span className={cx("font-display font-semibold uppercase", large ? "text-[28px] leading-7" : "text-[20px] leading-5")}>{month}</span>
+        <span className="mt-1 font-mono text-label">
+          {fmtWeekday(date)}
+          {date.slice(0, 4) !== todayWIB().slice(0, 4) ? ` ${date.slice(0, 4)}` : ""}
+        </span>
+      </span>
+      {mark}
+    </span>
+  );
+}
+
 /** Small flags for the admin queue. */
 export function RequestFlags({ req, today, policy }: { req: RequestItem; today: string; policy: Policy }) {
   const escalated = isEscalated(req, today, policy);
@@ -99,29 +147,37 @@ function isFinal(req: RequestItem) {
   return req.status === "done" || req.status === "rejected" || req.status === "cancelled";
 }
 
-/** A request in a list, after the reference's post card: what it is, where it stands, when it goes live. */
+/** When a request goes out, in words (with the year when it is not this one), and how far off it is. */
+function whenLine(req: RequestItem, today: string): string {
+  if (!req.publishDate) return "Belum dijadwalkan";
+  const parts = [fmtRange(req.publishDate, req.publishEnd)];
+  if (!isFinal(req)) parts.push(due(req.publishDate, today));
+  return parts.join(", ");
+}
+
+/**
+ * A request in a list, in Home's card language: the publish date as a small poster (the format
+ * tile when there is no date yet), the title in sentence case, then where it stands.
+ */
 export function RequestCard({ req, today, policy, showRequester }: { req: RequestItem; today: string; policy?: Policy; showRequester?: boolean }) {
   return (
-    <Link to={`/requests/${req.id}`} viewTransition className="card press-card block p-4">
-      <div className="flex items-start gap-3">
-        <FormatTile format={req.format} />
+    <Link to={`/requests/${req.id}`} viewTransition className="press-card block rounded-card bg-raised p-3.5 shadow-raised ring-1 ring-line">
+      <div className="flex items-center gap-3.5">
+        {req.publishDate ? <DatePoster date={req.publishDate} format={req.format} size="sm" /> : <FormatTile format={req.format} size={64} className="rounded-[18px]" />}
         <div className="min-w-0 flex-1">
-          <h3 className="line-clamp-2 font-display text-[21px] leading-[22px] font-semibold uppercase [overflow-wrap:anywhere]">{req.title}</h3>
-          <p className="mt-1 truncate text-meta text-muted">
+          <h3 className="line-clamp-2 text-body leading-[21px] font-semibold [overflow-wrap:anywhere]">{req.title}</h3>
+          <p className="mt-0.5 truncate text-meta text-muted">
             {formatLabel(req.format)}, {req.department}
             {showRequester && req.requesterName ? `, ${req.requesterName}` : ""}
           </p>
+          <div className="mt-2 flex min-w-0 items-center gap-2">
+            <StatusPill status={req.status} />
+            <span className="min-w-0 truncate font-mono text-label text-ink-soft">{whenLine(req, today)}</span>
+          </div>
         </div>
-        <StatusPill status={req.status} />
+        <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden />
       </div>
-      <div className="mt-3 flex items-center justify-between gap-3 text-meta">
-        <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-ink-soft">
-          <CalendarClock className="size-4 shrink-0 text-muted" aria-hidden />
-          <span className="truncate">{req.publishDate ? fmtRange(req.publishDate, req.publishEnd) : "Belum dijadwalkan"}</span>
-        </span>
-        {req.publishDate && !isFinal(req) && <span className="shrink-0 rounded-[6px] bg-ice px-1.5 py-0.5 font-mono text-label font-medium text-orbit-deep">{due(req.publishDate, today)}</span>}
-      </div>
-      <MiniTrack req={req} className="mt-3" />
+      <MiniTrack req={req} className="mt-3.5 px-1" />
       {policy && (
         <div className="mt-3 empty:hidden">
           <RequestFlags req={req} today={today} policy={policy} />
@@ -134,16 +190,15 @@ export function RequestCard({ req, today, policy, showRequester }: { req: Reques
 /** Holds a RequestCard's shape while the list loads, so nothing jumps when it arrives. */
 export function RequestCardSkeleton() {
   return (
-    <div className="card p-4" aria-hidden>
-      <div className="flex items-start gap-3">
-        <Skeleton className="size-11 rounded-tile" />
-        <div className="flex-1 space-y-2 pt-0.5">
+    <div className="rounded-card bg-raised p-3.5 ring-1 ring-line" aria-hidden>
+      <div className="flex items-center gap-3.5">
+        <Skeleton className="size-16 rounded-[18px]" />
+        <div className="flex-1 space-y-2">
           <Skeleton className="h-4 w-4/5" />
           <Skeleton className="h-3 w-1/2" />
+          <Skeleton className="h-5 w-2/5 rounded-tag" />
         </div>
-        <Skeleton className="h-6 w-16 rounded-tag" />
       </div>
-      <Skeleton className="mt-4 h-3 w-2/5" />
       <Skeleton className="mt-4 h-1 w-full" />
     </div>
   );

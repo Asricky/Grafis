@@ -23,6 +23,8 @@ export interface ImportCandidate extends ImportRow {
   sheet: string;
   period: string;
   rowNumber: number;
+  /** 0-based column where the row's block starts: several blocks share a sheet row. */
+  blockStart: number;
   statusRaw: string;
   formatRaw: string;
   departmentRaw: string;
@@ -44,9 +46,9 @@ export interface ImportResult {
   warnings: string[];
 }
 
-const cellText = (c: GridCell | undefined): string => (c?.v == null ? "" : String(c.v).trim());
+export const cellText = (c: GridCell | undefined): string => (c?.v == null ? "" : String(c.v).trim());
 
-function cellUrl(c: GridCell | undefined): string {
+export function cellUrl(c: GridCell | undefined): string {
   if (!c) return "";
   if (c.link && isHttpsUrl(c.link)) return c.link;
   const t = cellText(c);
@@ -97,7 +99,7 @@ function mapStatus(raw: string): { status: Status; uploadOnly: boolean; known: b
   return { status: "submitted", uploadOnly: false, known: false };
 }
 
-type Field =
+export type MatrixField =
   | "title"
   | "program"
   | "department"
@@ -113,7 +115,7 @@ type Field =
   | "post"
   | "pic";
 
-function headerField(header: string, isFirst: boolean): Field | null {
+export function headerField(header: string, isFirst: boolean): MatrixField | null {
   const h = header.toLowerCase();
   if (isFirst) return "title";
   if (/phone|nomor|no\.? ?hp|whatsapp/.test(h)) return null;
@@ -134,7 +136,7 @@ function headerField(header: string, isFirst: boolean): Field | null {
   return null;
 }
 
-function findHeaderRow(sheet: GridSheet): number {
+export function findHeaderRow(sheet: GridSheet): number {
   for (let r = 0; r < Math.min(sheet.rows.length, 15); r++) {
     const row = sheet.rows[r] ?? [];
     const hits = row.filter((c) => /^(judul konten|nama proker|nama departemen|status)/i.test(cellText(c))).length;
@@ -143,7 +145,7 @@ function findHeaderRow(sheet: GridSheet): number {
   return -1;
 }
 
-function blockStarts(header: GridCell[]): number[] {
+export function blockStarts(header: GridCell[]): number[] {
   const starts: number[] = [];
   for (let c = 0; c < header.length; c++) {
     const t = cellText(header[c]).toLowerCase();
@@ -163,7 +165,7 @@ export function isImportTab(name: string): boolean {
   return /request|list program/i.test(name) && !/\b(rules?|flow|aturan|alur)\b/i.test(name);
 }
 
-const PLACEHOLDER = /^(>+\s*link\s*<+|link|here|klik here!?|-+|—)$/i;
+export const PLACEHOLDER = /^(>+\s*link\s*<+|link|here|klik here!?|-+|—)$/i;
 
 export function parseContentMatrix(
   sheets: GridSheet[],
@@ -191,7 +193,7 @@ export function parseContentMatrix(
     const starts = blockStarts(header);
     starts.forEach((start, b) => {
       const end = Math.min(starts[b + 1] ?? header.length, start + 18);
-      const cols = new Map<Field, number>();
+      const cols = new Map<MatrixField, number>();
       let monthFirst = false;
       for (let c = start; c < end; c++) {
         const h = cellText(header[c]);
@@ -203,7 +205,7 @@ export function parseContentMatrix(
       const period = cellText(sheet.rows[1]?.[start]) || `Blok ${b + 1}`;
       for (let r = headerRow + 1; r < sheet.rows.length; r++) {
         const row = sheet.rows[r] ?? [];
-        const get = (f: Field) => (cols.has(f) ? row[cols.get(f)!] : undefined);
+        const get = (f: MatrixField) => (cols.has(f) ? row[cols.get(f)!] : undefined);
         const title = cellText(get("title"));
         if (!title || PLACEHOLDER.test(title)) continue;
         if (/^\[example\]/i.test(title)) {
@@ -270,6 +272,7 @@ export function parseContentMatrix(
           sheet: sheet.name,
           period,
           rowNumber: r + 1,
+          blockStart: start,
           statusRaw,
           formatRaw,
           departmentRaw,
@@ -281,12 +284,12 @@ export function parseContentMatrix(
   return result;
 }
 
-function cleanName(name: string): string {
+export function cleanName(name: string): string {
   if (/^none/i.test(name) || name === "-") return "";
   return name.slice(0, 120);
 }
 
-function parsePrograms(sheet: GridSheet, resolveDept: (raw: string) => string | null): ProgramCandidate[] {
+export function parsePrograms(sheet: GridSheet, resolveDept: (raw: string) => string | null): ProgramCandidate[] {
   const out: ProgramCandidate[] = [];
   let section: "routine" | "event" | null = null;
   let nameCol = -1;
@@ -333,6 +336,7 @@ export function gridFromSheetsApi(payload: unknown): GridSheet[] {
             effectiveFormat?: { numberFormat?: { type?: string } };
             hyperlink?: string;
             textFormatRuns?: Array<{ format?: { link?: { uri?: string } } }>;
+            chipRuns?: Array<{ chip?: { richLinkProperties?: { uri?: string } } }>;
           }>;
         }>;
       }>;
@@ -349,7 +353,11 @@ export function gridFromSheetsApi(payload: unknown): GridSheet[] {
           const num = cell.effectiveValue?.numberValue;
           const v: GridCell["v"] =
             isDateCell && typeof num === "number" ? num : (cell.formattedValue ?? null);
-          const link = cell.hyperlink ?? cell.textFormatRuns?.find((t) => t.format?.link?.uri)?.format?.link?.uri;
+          // A link typed as text, a link on part of the text, or a smart chip (a Docs or Drive file).
+          const link =
+            cell.hyperlink ??
+            cell.textFormatRuns?.find((t) => t.format?.link?.uri)?.format?.link?.uri ??
+            cell.chipRuns?.find((c) => c.chip?.richLinkProperties?.uri)?.chip?.richLinkProperties?.uri;
           row[c0 + j] = link ? { v, link } : { v };
         });
       });

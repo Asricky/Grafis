@@ -152,6 +152,12 @@ export function serialToDate(serial: number): string | null {
   return fromUtc(Date.UTC(1899, 11, 30) + Math.floor(serial) * DAY);
 }
 
+/** A date string to the Google Sheets serial day number, the reverse of `serialToDate`. */
+export function dateToSerial(date: string): number | null {
+  if (!isDate(date)) return null;
+  return Math.round((toUtc(date) - Date.UTC(1899, 11, 30)) / DAY);
+}
+
 export interface LooseDate {
   date: string | null;
   end: string | null;

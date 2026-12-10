@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Link } from "react-router";
-import { ChevronRight, Download, ExternalLink, FileUp, KeyRound, LogOut, MessageCircle, Moon, Settings, Share, Smartphone, Sun, Users } from "lucide-react";
+import { Link, useNavigate } from "react-router";
+import { ChevronRight, Download, ExternalLink, FileUp, KeyRound, LogOut, MessageCircle, Moon, RotateCcw, Settings, Share, Smartphone, Sparkles, Sun, Users } from "lucide-react";
 import { ROLE_LABEL, TEAM_ROLE_LABEL } from "../../shared/constants";
 import { fieldErrors, passwordChangeSchema, profileSchema } from "../../shared/schemas";
 import { useSession } from "../app/session";
@@ -8,6 +8,7 @@ import { ApiError } from "../lib/api";
 import { useChangePassword, useHasPassword, useUpdateProfile } from "../lib/hooks";
 import { promptInstall, usePwa } from "../lib/pwa";
 import { setTheme, useTheme } from "../lib/theme";
+import { startTour } from "../lib/tour";
 import { useSignOut } from "../components/SignOut";
 import { TopBar } from "../components/TopBar";
 import { useToast } from "../components/Toast";
@@ -67,6 +68,34 @@ function ThemeCard() {
           { value: "day", label: "Terang", icon: <Sun className="size-4" aria-hidden /> },
         ]}
       />
+    </Card>
+  );
+}
+
+/** PJ only: plays the onboarding tour again, on Beranda where its controls are. */
+function TourCard() {
+  const navigate = useNavigate();
+  return (
+    <Card className="p-5">
+      <div className="mb-4 flex items-start gap-3">
+        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-[14px] bg-block-mint text-on-block" aria-hidden>
+          <Sparkles className="size-[18px]" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="title-block text-[22px] leading-6">Tur aplikasi</h2>
+          <p className="mt-0.5 text-meta text-muted">Enam langkah singkat: buat request, pantau status, jadwal, notifikasi, dan akun.</p>
+        </div>
+      </div>
+      <Button
+        variant="secondary"
+        icon={<RotateCcw className="size-4" aria-hidden />}
+        onClick={() => {
+          startTour();
+          void navigate("/", { viewTransition: true });
+        }}
+      >
+        Putar tur lagi
+      </Button>
     </Card>
   );
 }
@@ -167,26 +196,24 @@ export default function Profile() {
 
   return (
     <div>
-      <TopBar title="Akun" />
+      {/* Akun opens on you, the way Home opens on its greeting: your photo and name large on the colour field. */}
+      <TopBar
+        hideAvatar
+        title={me.name || "Tanpa nama"}
+        subtitle={<span className="font-mono">{me.email || me.department}</span>}
+        lead={<Avatar name={me.name || me.email} src={me.avatarUrl} size={88} className="shadow-raised" />}
+      >
+        <Pill tone={isAdmin ? "cobalt" : "slate"}>{ROLE_LABEL[me.role]}</Pill>
+        {me.department && me.email && <Pill tone="gray">{me.department}</Pill>}
+        {me.status === "pending" && <Pill tone="amber">Menunggu persetujuan</Pill>}
+        {me.teamRoles.map((r) => (
+          <Pill key={r} tone="teal">
+            {TEAM_ROLE_LABEL[r]}
+          </Pill>
+        ))}
+      </TopBar>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-8">
         <div className="min-w-0 space-y-5">
-          <Card className="flex items-center gap-4 p-5 animate-rise-in">
-            <Avatar name={me.name || me.email} src={me.avatarUrl} size={64} />
-            <div className="min-w-0">
-              <p className="truncate font-display text-[26px] leading-7 font-semibold uppercase">{me.name || "Tanpa nama"}</p>
-              <p className="truncate font-mono text-label text-muted">{me.email || me.department}</p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                <Pill tone={isAdmin ? "cobalt" : "slate"}>{ROLE_LABEL[me.role]}</Pill>
-                {me.status === "pending" && <Pill tone="amber">Menunggu persetujuan</Pill>}
-                {me.teamRoles.map((r) => (
-                  <Pill key={r} tone="teal">
-                    {TEAM_ROLE_LABEL[r]}
-                  </Pill>
-                ))}
-              </div>
-            </div>
-          </Card>
-
           <Card className="p-5">
             <SectionTitle title="Data diri" />
             <form onSubmit={submit} className="space-y-5" noValidate>
@@ -217,12 +244,12 @@ export default function Profile() {
             <Card className="p-2">
               <h2 className="px-3 pt-2 pb-1 text-label font-semibold text-muted">Kelola DCM Workspace</h2>
               {[
-                { to: "/admin/users", label: "Pengguna dan peran", icon: Users, badge: pendingUsers ? `${pendingUsers} menunggu` : "" },
-                { to: "/admin/settings", label: "Pengaturan dan aturan", icon: Settings, badge: "" },
-                { to: "/admin/import", label: "Impor Content Matrix", icon: FileUp, badge: "" },
+                { to: "/admin/users", label: "Pengguna dan peran", icon: Users, tint: "bg-block-sky", badge: pendingUsers ? `${pendingUsers} menunggu` : "" },
+                { to: "/admin/settings", label: "Pengaturan dan aturan", icon: Settings, tint: "bg-block-mint", badge: "" },
+                { to: "/admin/import", label: "Impor Content Matrix", icon: FileUp, tint: "bg-block-amber", badge: "" },
               ].map((l) => (
                 <Link key={l.to} to={l.to} viewTransition className={ROW}>
-                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-ice text-orbit-deep">
+                  <span className={`inline-flex size-10 shrink-0 items-center justify-center rounded-full text-on-block ${l.tint}`}>
                     <l.icon className="size-[18px]" />
                   </span>
                   <span className="min-w-0 flex-1 truncate">{l.label}</span>
@@ -233,6 +260,7 @@ export default function Profile() {
             </Card>
           )}
 
+          {me.role === "requester" && <TourCard />}
           <ThemeCard />
           <InstallCard />
 
@@ -240,7 +268,7 @@ export default function Profile() {
             <Card className="p-2">
               {settings.org.waGroupUrl && (
                 <a href={settings.org.waGroupUrl} target="_blank" rel="noopener noreferrer" className={ROW}>
-                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-mint-soft text-mint">
+                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-block-mint text-on-block">
                     <MessageCircle className="size-[18px]" />
                   </span>
                   <span className="flex-1">Grup WhatsApp DCM</span>
@@ -249,7 +277,7 @@ export default function Profile() {
               )}
               {isAdmin && settings.org.sheetUrl && (
                 <a href={settings.org.sheetUrl} target="_blank" rel="noopener noreferrer" className={ROW}>
-                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-teal-soft text-teal">
+                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-block-sky text-on-block">
                     <FileUp className="size-[18px]" />
                   </span>
                   <span className="flex-1">Content Matrix</span>

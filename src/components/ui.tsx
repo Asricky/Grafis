@@ -8,7 +8,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 import { Link, type LinkProps } from "react-router";
-import { Eye, EyeOff, LoaderCircle } from "lucide-react";
+import { Check, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { STATUS_INFO, type Status, type Tone } from "../../shared/constants";
 import { initials } from "../lib/format";
 import { Dropdown, type DropdownOption } from "./Dropdown";
@@ -265,20 +265,22 @@ export function InfoRow({
   className?: string;
 }) {
   return (
-    <dl className={cx("card grid divide-x divide-line overflow-hidden", className)} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+    // Tiles like Home's figures: the value on top in mono, its label under it.
+    <dl className={cx("grid gap-2", className)} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
       {items.map((it) => {
         const body = (
           <>
-            <dt className="truncate text-label font-medium text-muted">{it.label}</dt>
-            <dd className={cx("text-title font-bold tabular", it.tone ?? "text-ink")}>{it.value}</dd>
+            <dt className="truncate text-label leading-4 font-medium text-muted">{it.label}</dt>
+            <dd className={cx("font-mono text-[17px] leading-6 font-medium tabular [overflow-wrap:anywhere]", it.tone ?? "text-ink")}>{it.value}</dd>
           </>
         );
+        const tile = "flex min-w-0 flex-col-reverse justify-end gap-1.5 rounded-tile bg-surface px-3.5 py-3 ring-1 ring-line";
         return it.to ? (
-          <Link key={it.label} to={it.to} viewTransition className="flex min-w-0 flex-col-reverse items-center justify-center gap-0.5 px-2 py-3 text-center transition-colors hover:bg-surface-hover">
+          <Link key={it.label} to={it.to} viewTransition className={cx(tile, "press transition-colors hover:bg-surface-hover")}>
             {body}
           </Link>
         ) : (
-          <div key={it.label} className="flex min-w-0 flex-col-reverse items-center justify-center gap-0.5 px-2 py-3 text-center">
+          <div key={it.label} className={tile}>
             {body}
           </div>
         );
@@ -482,12 +484,12 @@ export interface ChoiceOption<T extends string> {
 }
 
 const chipBase = "press inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-semibold whitespace-nowrap";
-const chipOff = "bg-gray-soft text-ink-soft hover:bg-line";
+const chipOff = "bg-surface text-ink-soft ring-1 ring-line hover:bg-surface-hover";
 const chipOn = "bg-accent text-on-accent";
 
 function ChipCount({ n, on }: { n: number; on: boolean }) {
   return (
-    <span className={cx("inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-label font-bold tabular", on ? "bg-on-accent/20 text-on-accent" : "bg-surface text-ink-soft")}>{n}</span>
+    <span className={cx("inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-label font-bold tabular", on ? "bg-on-accent/20 text-on-accent" : "bg-gray-soft text-ink-soft")}>{n}</span>
   );
 }
 
@@ -509,7 +511,7 @@ export function Chips<T extends string>({
   scroll?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} aria-invalid={invalid || undefined} className={cx("flex gap-2", scroll ? "rail -mx-5 px-5 sm:mx-0 sm:px-0" : "flex-wrap", className)}>
+    <div role="radiogroup" aria-label={label} aria-invalid={invalid || undefined} className={cx("flex gap-2", scroll ? "rail -mx-5 px-5 sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0" : "flex-wrap", className)}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -661,7 +663,7 @@ export function Tabs<T extends string>({
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cx(
-              "relative z-10 inline-flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-colors duration-200",
+              "relative z-10 inline-flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors duration-200 min-[400px]:px-3",
               on ? "text-on-chip" : "text-muted hover:text-ink-soft",
             )}
           >
@@ -702,10 +704,58 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
   );
 }
 
+/**
+ * A compact on/off switch with its label beside it, for a setting inside a row (such as "Aktif" on a
+ * division). The whole pill is the 44px target; the track matches Toggle's.
+ */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled,
+  className,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cx("press inline-flex min-h-11 shrink-0 items-center gap-2.5 rounded-full px-1 text-meta font-semibold disabled:pointer-events-none disabled:opacity-50", className)}
+    >
+      <span aria-hidden className={cx("relative h-6 w-10 shrink-0 rounded-full transition-colors duration-200", checked ? "bg-switch" : "bg-line-strong")}>
+        <span className={cx("absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-knob transition-transform duration-200 ease-[var(--ease-spring)]", checked && "translate-x-4")} />
+      </span>
+      <span className={cx("transition-colors duration-200", checked ? "text-ink" : "text-muted")}>{label}</span>
+    </button>
+  );
+}
+
+/** The tick box itself: a rounded square that fills with the accent and shows a tick when checked. */
+export function CheckInput({ className, ...rest }: Omit<ComponentProps<"input">, "type">) {
+  return (
+    <span className={cx("relative grid size-5 shrink-0 place-items-center", className)}>
+      <input
+        type="checkbox"
+        className="peer absolute inset-0 m-0 cursor-pointer appearance-none rounded-[7px] bg-surface ring-1 ring-line-strong transition-colors duration-150 ring-inset checked:bg-accent checked:ring-accent hover:ring-ink-soft checked:hover:bg-accent-hover"
+        {...rest}
+      />
+      <Check aria-hidden strokeWidth={3.25} className="pointer-events-none relative size-3.5 scale-50 text-on-accent opacity-0 transition duration-150 peer-checked:scale-100 peer-checked:opacity-100" />
+    </span>
+  );
+}
+
 export function Checkbox({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[var(--color-orbit)]" />
+      <CheckInput checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5" />
       <span className="text-ink-soft">{children}</span>
     </label>
   );

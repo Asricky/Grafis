@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { ArrowUpRight } from "lucide-react";
 import { formatLabel } from "../../shared/constants";
 import type { RequestItem } from "../../shared/types";
+import type { DivisionCount } from "../lib/divisions";
 import { cx, Skeleton } from "./ui";
 
 /**
@@ -148,12 +149,12 @@ export function StageCircles({ stages, pending, className }: { stages: Stage[]; 
 // ---------------------------------------------------------------------------
 
 /**
- * Publish dates per month, last twelve months, on the blue block. One series, so no legend: the
+ * Publish dates per month, last twelve months, on the blue block (or, with `onSurface`, a plain card). One series, so no legend: the
  * title names it. Each month is a rounded column with its empty part hatched, as in the
  * reference. This month is mint and labelled; the busiest month is labelled too. Hover or focus
  * a column for its exact count.
  */
-export function MonthlyChart({ items, today, pending }: { items: RequestItem[]; today: string; pending: boolean }) {
+export function MonthlyChart({ items, today, pending, onSurface }: { items: RequestItem[]; today: string; pending: boolean; onSurface?: boolean }) {
   const months = lastTwelveMonths(today);
   const list = scheduled(items);
   const counts = months.map((m) => list.filter((r) => r.publishDate.startsWith(m)).length);
@@ -165,7 +166,11 @@ export function MonthlyChart({ items, today, pending }: { items: RequestItem[]; 
 
   if (pending) return <Skeleton className="mt-6 h-[214px] w-full" />;
   if (total === 0) {
-    return <p className="mt-6 flex h-[214px] items-center justify-center rounded-tile bg-white/10 px-4 text-center text-sm">Belum ada jadwal tayang dalam 12 bulan terakhir.</p>;
+    return (
+      <p className={cx("mt-6 flex h-[214px] items-center justify-center rounded-tile px-4 text-center text-sm", onSurface ? "bg-gray-soft text-muted" : "bg-white/10")}>
+        Belum ada jadwal tayang dalam 12 bulan terakhir.
+      </p>
+    );
   }
   return (
     <div className="mt-6">
@@ -182,11 +187,20 @@ export function MonthlyChart({ items, today, pending }: { items: RequestItem[]; 
               key={m}
               tabIndex={0}
               aria-label={`${name}: ${n} request`}
-              className="group relative flex h-full justify-center rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className={cx("group relative flex h-full justify-center rounded-[10px] outline-none focus-visible:ring-2", onSurface ? "focus-visible:ring-accent" : "focus-visible:ring-white")}
             >
-              <span aria-hidden className="hatch relative block h-full w-full max-w-9 overflow-hidden rounded-[10px] text-white/20">
+              <span aria-hidden className={cx("hatch relative block h-full w-full max-w-9 overflow-hidden rounded-[10px]", onSurface ? "text-line-strong" : "text-white/20")}>
                 <span
-                  className={cx("absolute inset-x-0 bottom-0 origin-bottom rounded-[10px] animate-grow-y", i === current ? "bg-brand-mint" : "bg-white/55 group-hover:bg-white/75")}
+                  className={cx(
+                    "absolute inset-x-0 bottom-0 origin-bottom rounded-[10px] animate-grow-y",
+                    onSurface
+                      ? i === current
+                        ? "bg-orbit"
+                        : "bg-orbit/35 group-hover:bg-orbit/55"
+                      : i === current
+                        ? "bg-brand-mint"
+                        : "bg-white/55 group-hover:bg-white/75",
+                  )}
                   style={{ height: `${height}%` }}
                 />
               </span>
@@ -215,7 +229,7 @@ export function MonthlyChart({ items, today, pending }: { items: RequestItem[]; 
       </ol>
       <div className="mt-2 grid grid-cols-12 gap-1.5 text-center text-label sm:gap-2" aria-hidden>
         {months.map((m, i) => (
-          <span key={m} className={cx("truncate rounded-full py-1", i === current && "bg-block-ink font-semibold text-white")}>
+          <span key={m} className={cx("truncate rounded-full py-1", i === current ? "bg-block-ink font-semibold text-white" : onSurface && "text-muted")}>
             {/* Three letters do not fit twelve columns on a phone; the tooltip names the month. */}
             <span className="sm:hidden">{MONTHS[Number(m.slice(5, 7)) - 1]!.charAt(0)}</span>
             <span className="hidden sm:inline">{MONTHS[Number(m.slice(5, 7)) - 1]}</span>
@@ -268,5 +282,88 @@ export function FormatBars({ items, today, pending }: { items: RequestItem[]; to
         </li>
       ))}
     </ul>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+/**
+ * Requests per division, after the Content Matrix's live counter: a small table with content,
+ * non-content and the total, and a stacked bar under each name sized against the busiest division.
+ * The column heads carry the two series' swatches, so the bar is never read by colour alone.
+ */
+export function DivisionTable({ rows, pending }: { rows: DivisionCount[]; pending: boolean }) {
+  if (pending) {
+    return (
+      <div className="mt-4 space-y-3">
+        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-9 w-4/5" />
+        <Skeleton className="h-9 w-3/5" />
+      </div>
+    );
+  }
+  if (rows.length === 0) return <p className="mt-4 text-sm text-(--block-muted)">Belum ada request dari divisi mana pun.</p>;
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  const sum = (key: "content" | "nonContent" | "total") => rows.reduce((a, r) => a + r[key], 0);
+  const num = "py-2 text-right font-mono font-medium tabular align-top";
+  return (
+    <table className="mt-3 w-full table-fixed border-collapse text-meta">
+      <caption className="sr-only">Jumlah request per divisi, konten dan non-konten, semua periode</caption>
+      <thead>
+        <tr className="text-label text-(--block-muted)">
+          <th scope="col" className="pb-1 text-left font-medium">
+            Divisi
+          </th>
+          <th scope="col" className="w-16 pb-1 text-right font-medium whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className="size-2.5 rounded-[3px] bg-series-content" />
+              Konten
+            </span>
+          </th>
+          <th scope="col" className="w-[5.75rem] pb-1 text-right font-medium whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className="size-2.5 rounded-[3px] bg-series-non-content" />
+              Non-konten
+            </span>
+          </th>
+          <th scope="col" className="w-11 pb-1 text-right font-medium">
+            Total
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.name} className="border-t border-line">
+            <th scope="row" className="py-0.5 pr-2 text-left font-normal">
+              <Link
+                to={`/requests?dept=${encodeURIComponent(r.name)}&status=all`}
+                viewTransition
+                aria-label={`${r.name}: ${r.total} request, ${r.content} konten, ${r.nonContent} non-konten. Buka daftarnya`}
+                className="press group block min-h-11 rounded-[10px] py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+              >
+                <span className="block font-semibold break-words group-hover:underline group-hover:underline-offset-4">{r.name}</span>
+                <span aria-hidden className="mt-1.5 flex h-2.5 origin-left gap-[2px] animate-grow-x" style={{ width: `${(r.total / max) * 100}%` }}>
+                  {r.content > 0 && <span className="h-full rounded-[4px] bg-series-content" style={{ flexGrow: r.content }} />}
+                  {r.nonContent > 0 && <span className="h-full rounded-[4px] bg-series-non-content" style={{ flexGrow: r.nonContent }} />}
+                </span>
+              </Link>
+            </th>
+            <td className={num}>{r.content}</td>
+            <td className={num}>{r.nonContent}</td>
+            <td className={cx(num, "font-semibold")}>{r.total}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr className="border-t-2 border-line-strong">
+          <th scope="row" className="py-2.5 text-left font-semibold">
+            Total
+          </th>
+          <td className="py-2.5 text-right font-mono font-medium tabular">{sum("content")}</td>
+          <td className="py-2.5 text-right font-mono font-medium tabular">{sum("nonContent")}</td>
+          <td className="py-2.5 text-right font-mono font-semibold tabular">{sum("total")}</td>
+        </tr>
+      </tfoot>
+    </table>
   );
 }

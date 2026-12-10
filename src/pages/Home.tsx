@@ -1,17 +1,33 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router";
-import { ClipboardCheck, FileUp, Plus, Search, TriangleAlert } from "lucide-react";
-import { OPEN_STATUSES, STATUS_INFO, formatLabel, type Status } from "../../shared/constants";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { CalendarDays, Check, ClipboardCheck, FileUp, Inbox, Plus, Search, Settings2, TriangleAlert, Users } from "lucide-react";
+import { FORMATS, OPEN_STATUSES, STATUS_INFO, type Status } from "../../shared/constants";
 import { addDays, todayWIB, weekStart, wibDateOf } from "../../shared/dates";
-import { earliestPublishDate, isEscalated, isOverdue, serviceOpen } from "../../shared/policy";
-import type { RequestItem } from "../../shared/types";
+import { earliestPublishDate, isEscalated, isOverdue, serviceOpen, type Policy } from "../../shared/policy";
+import type { Department, RequestItem } from "../../shared/types";
 import { useSession } from "../app/session";
-import { fmtDayMonth, fmtWeekday } from "../lib/format";
+import { fmtDayMonth } from "../lib/format";
 import { useRequests } from "../lib/hooks";
-import { RequestCard, RequestCardSkeleton } from "../components/RequestBits";
+import { divisionCounts } from "../lib/divisions";
 import { TopBar } from "../components/TopBar";
-import { ArrowLink, Block, FormatBars, MonthlyChart, StageCircles } from "../components/Dashboard";
-import { ButtonLink, Card, cx, EmptyState, IconLink, Notice, SectionLink, SectionTitle, Skeleton, StatusPill } from "../components/ui";
+import { DivisionTable, FormatBars, MonthlyChart } from "../components/Dashboard";
+import {
+  ChipRows,
+  formatChip,
+  HeroPill,
+  HomeHero,
+  MorphPanel,
+  NextUp,
+  PanelHeader,
+  PanelRows,
+  ScheduleCards,
+  StatusCard,
+  StatTiles,
+  useMorphPanel,
+  type ChipItem,
+  type PillTone,
+} from "../components/HomeKit";
+import { Button, buttonClass, ButtonLink, cx, IconLink, Notice, SectionLink, SectionTitle, Skeleton, Tabs } from "../components/ui";
 
 /** The white search pill from the reference's header. */
 function SearchPill({ placeholder, className }: { placeholder: string; className?: string }) {
@@ -54,76 +70,6 @@ function HeaderSearch({ placeholder }: { placeholder: string }) {
   );
 }
 
-/**
- * The thing that needs you now, after the reference's alert card: an amber tile, a condensed
- * title, one sentence, and the round arrow that opens it.
- */
-function AlertCard({ title, body, to, linkLabel, extra }: { title: string; body: ReactNode; to: string; linkLabel: string; extra?: ReactNode }) {
-  return (
-    <section className="card flex items-start gap-4 p-4 sm:p-5 animate-rise-in" aria-label={title}>
-      <span aria-hidden className="inline-flex size-14 shrink-0 items-center justify-center rounded-[18px] bg-block-amber text-on-block">
-        <TriangleAlert className="size-6" strokeWidth={2.2} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <h2 className="title-block text-[24px] leading-[24px]">{title}</h2>
-        <div className="mt-1.5 text-sm text-ink-soft">{body}</div>
-        {extra}
-      </div>
-      <ArrowLink to={to} label={linkLabel} onBlock={false} />
-    </section>
-  );
-}
-
-/** A mono chip for a figure inside a sentence, as the reference marks its countdown. */
-function Mark({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cx("inline-flex items-center rounded-[6px] bg-amber-soft px-1.5 font-mono text-[0.92em] font-medium text-amber", className)}>{children}</span>;
-}
-
-function ListSkeleton({ rows = 2 }: { rows?: number }) {
-  return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" aria-busy aria-label="Memuat request">
-      {Array.from({ length: rows }, (_, i) => (
-        <RequestCardSkeleton key={i} />
-      ))}
-    </div>
-  );
-}
-
-/** Publish dates on the sky block: a white date tile, the title, the status. */
-function DateList({ items, pending, empty, showDepartment }: { items: RequestItem[]; pending: boolean; empty: string; showDepartment?: boolean }) {
-  if (pending) {
-    return (
-      <div className="mt-4 space-y-2">
-        <Skeleton className="h-14 w-full" />
-        <Skeleton className="h-14 w-full" />
-      </div>
-    );
-  }
-  if (!items.length) return <p className="mt-4 text-sm text-(--block-muted)">{empty}</p>;
-  return (
-    <ol className="-mx-2 mt-3">
-      {items.map((r) => (
-        <li key={r.id}>
-          <Link to={`/requests/${r.id}`} viewTransition className="press flex items-center gap-3 rounded-[18px] p-2 transition-colors duration-200 hover:bg-white/35">
-            <span className="flex w-12 shrink-0 flex-col items-center rounded-[14px] bg-white py-1.5 text-on-block">
-              <span className="text-[19px] leading-none font-bold tabular">{Number(r.publishDate.slice(8, 10))}</span>
-              <span className="mt-1 font-mono text-[11px] leading-none">{fmtWeekday(r.publishDate)}</span>
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">{r.title}</span>
-              <span className="block truncate text-label text-(--block-muted)">
-                {showDepartment ? `${r.department}, ` : ""}
-                {formatLabel(r.format)}
-              </span>
-            </span>
-            <span className="shrink-0 rounded-[6px] bg-white/70 px-2 py-0.5 font-mono text-label">{STATUS_INFO[r.status].short}</span>
-          </Link>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 function weeklyUsed(items: RequestItem[], department: string, today: string): number {
   const week = weekStart(today);
   return items.filter(
@@ -137,8 +83,13 @@ function weeklyUsed(items: RequestItem[], department: string, today: string): nu
   ).length;
 }
 
+const byPublishDate = (a: RequestItem, b: RequestItem) => (a.publishDate || "9999").localeCompare(b.publishDate || "9999");
+
+/** The buttons at the foot of a dark panel: the light pill first, a quiet one beside it. */
+const PANEL_QUIET = "press inline-flex h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold text-white ring-1 ring-white/25 transition-colors duration-200 hover:bg-white/10";
+
 // ---------------------------------------------------------------------------
-// PJ (penanggung jawab from a GenBI department): one thing to do, where things stand, the latest.
+// PJ (penanggung jawab from a GenBI department): what needs them, what to make, what goes live.
 
 function PjHome() {
   const { me, settings } = useSession();
@@ -148,129 +99,135 @@ function PjHome() {
   const dept = useRequests("department", !!me.department);
   const policy = settings.policy;
   const earliest = earliestPublishDate(today, policy);
+  const panel = useMorphPanel<"mine">();
+  const front = useRef<HTMLElement>(null);
+  const panelTitle = useId();
 
   const items = mine.data ?? [];
-  const needsMe = items.filter((r) => r.status === "in_review" || r.status === "needs_brief");
-  const running = items.filter((r) => ["submitted", "in_progress", "ready"].includes(r.status));
-  const done = items.filter((r) => r.status === "done");
-  const recent = [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4);
+  const needsMe = items.filter((r) => r.status === "in_review" || r.status === "needs_brief").sort(byPublishDate);
+  const running = items.filter((r) => ["submitted", "in_progress", "ready"].includes(r.status)).sort(byPublishDate);
+  const done = items.filter((r) => r.status === "done").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const ordered = [...needsMe, ...running, ...done].slice(0, 8);
+  const active = needsMe.length + running.length;
   const used = weeklyUsed(dept.data ?? [], me.department, today);
+  const showQuota = !!me.department && approved && policy.weeklyMode !== "off";
   const upcoming = (dept.data ?? [])
     .filter((r) => r.publishDate && (r.publishEnd || r.publishDate) >= today && r.status !== "cancelled" && r.status !== "rejected")
-    .sort((a, b) => a.publishDate.localeCompare(b.publishDate))
-    .slice(0, 4);
+    .sort(byPublishDate)
+    .slice(0, 6);
   const first = needsMe[0];
 
+  let pill: { tone: PillTone; badge: ReactNode; to: string; text: string };
+  if (first && needsMe.length === 1) {
+    pill = {
+      tone: "amber",
+      badge: 1,
+      to: `/requests/${first.id}`,
+      text: first.status === "in_review" ? `Desain "${first.title}" siap kamu cek` : `Brief "${first.title}" perlu kamu lengkapi`,
+    };
+  } else if (needsMe.length) {
+    pill = { tone: "amber", badge: needsMe.length, to: "/requests?status=action", text: `${needsMe.length} request menunggu kamu cek` };
+  } else if (running.length) {
+    pill = { tone: "mint", badge: running.length, to: "/requests?status=active", text: `${running.length} request sedang dikerjakan DCM` };
+  } else {
+    pill = { tone: "accent", badge: <Plus className="size-5" />, to: "/requests/new", text: "Butuh desain? Buat request baru" };
+  }
+
   return (
-    <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-6">
-      <div className="min-w-0 space-y-5">
-        <TopBar tight action={<HeaderSearch placeholder="Cari judul atau kode" />} />
+    <div className="space-y-6">
+      <TopBar tight bare action={<HeaderSearch placeholder="Cari judul atau kode" />} />
 
-        {!approved && (
-          <Notice tone="amber" title="Akunmu menunggu persetujuan admin DCM">
-            Kamu sudah bisa mengirim dan memantau request-mu. Request divisi {me.department || "kamu"} dan jadwal divisi lain muncul setelah akunmu disetujui.
-          </Notice>
-        )}
-
+      <HomeHero name={me.name || me.email} sub={me.department || undefined}>
         {mine.isPending ? (
-          <Skeleton className="h-[136px] w-full rounded-card" />
-        ) : first ? (
-          <AlertCard
-            title={first.status === "in_review" ? "Desain siap kamu cek" : "Brief perlu kamu lengkapi"}
-            to={`/requests/${first.id}`}
-            linkLabel={first.status === "in_review" ? "Buka dan review desain" : "Buka dan lengkapi brief"}
-            body={
-              <>
-                <span className="font-semibold text-ink">{first.title}</span>
-                {first.publishDate ? (
-                  <>
-                    , tayang <Mark>{fmtDayMonth(first.publishDate)}</Mark>
-                  </>
-                ) : null}
-                .
-              </>
-            }
-            extra={
-              needsMe.length > 1 && (
-                <Link to="/requests?status=action" viewTransition className="mt-1 inline-flex h-11 items-center text-sm font-semibold text-orbit-deep underline underline-offset-4">
-                  {needsMe.length - 1} lainnya juga menunggu kamu
-                </Link>
-              )
-            }
-          />
+          <Skeleton className="mx-auto h-14 w-full max-w-[440px] rounded-full" />
         ) : (
-          <Block tone="blue" title="Butuh desain?" titleId="home-start">
-            <p className="mt-2 max-w-[46ch] text-sm">
-              Kirim brief paling lambat {policy.leadWorkdays} hari kerja sebelum tayang. Jadwal paling cepat{" "}
-              <span className="rounded-[6px] bg-white/16 px-1.5 font-mono">{fmtDayMonth(earliest)}</span>.
-            </p>
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <ButtonLink to="/requests/new" variant="light" icon={<Plus className="size-4" />}>
-                Buat request
-              </ButtonLink>
-              {me.department && approved && policy.weeklyMode !== "off" && (
-                <span className="rounded-full bg-white/16 px-3 py-1.5 font-mono text-label">
+          <HeroPill to={pill.to} tone={pill.tone} badge={pill.badge}>
+            <span className="line-clamp-2">{pill.text}</span>
+          </HeroPill>
+        )}
+      </HomeHero>
+
+      {!approved && (
+        <Notice tone="amber" title="Akunmu menunggu persetujuan admin DCM">
+          Kamu sudah bisa mengirim dan memantau request-mu. Request divisi {me.department || "kamu"} dan jadwal divisi lain muncul setelah akunmu disetujui.
+        </Notice>
+      )}
+
+      <div className="space-y-9 xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start xl:gap-8 xl:space-y-0">
+        <div className="min-w-0 space-y-9">
+          <StatusCard ref={front} hidden={panel.openKey === "mine"} labelledBy="home-status" data-tour="status">
+            <h2 id="home-status" className="text-h2 font-semibold text-ink">
+              {mine.isPending ? "Request kamu" : items.length ? `${active} request berjalan` : "Belum ada request"}
+            </h2>
+            {items.length || mine.isPending ? (
+              <NextUp items={[...needsMe, ...running]} today={today} empty="Belum ada jadwal tayang ke depan" />
+            ) : (
+              <p className="mt-1.5 text-meta text-muted">
+                Kirim brief paling lambat {policy.leadWorkdays} hari kerja sebelum tayang. Jadwal paling cepat {fmtDayMonth(earliest)}.
+              </p>
+            )}
+            <StatTiles
+              className="mt-5"
+              pending={mine.isPending}
+              stats={[
+                { label: "Perlu tindakan", value: needsMe.length, to: "/requests?status=action", focus: needsMe.length > 0 },
+                { label: "Berjalan", value: running.length, to: "/requests?status=active" },
+                { label: "Selesai", value: done.length, to: "/requests?status=done" },
+              ]}
+            />
+            {mine.isError && <p className="mt-3 text-sm text-coral">Request belum bisa dimuat. Tarik ulang halaman atau coba lagi sebentar lagi.</p>}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+              {showQuota ? (
+                <p className="font-mono text-label text-muted">
                   Kuota minggu ini {used}/{policy.weeklyCap}
-                </span>
+                </p>
+              ) : (
+                <span />
+              )}
+              {items.length ? (
+                <Button aria-haspopup="dialog" className="ml-auto" onClick={() => front.current && panel.open("mine", front.current, "morph-mine")}>
+                  Lihat request
+                </Button>
+              ) : (
+                <ButtonLink to="/requests/new" className="ml-auto" icon={<Plus className="size-4" />}>
+                  Buat request
+                </ButtonLink>
               )}
             </div>
-            {!serviceOpen(policy) && <p className="mt-3 text-label">Di luar jam layanan DCM. Brief tetap masuk dan dicek di jam layanan berikutnya.</p>}
-          </Block>
+            {!serviceOpen(policy) && <p className="mt-3 text-label text-muted">Di luar jam layanan DCM. Brief tetap masuk dan dicek di jam layanan berikutnya.</p>}
+          </StatusCard>
+
+          <section aria-labelledby="home-make">
+            <SectionTitle id="home-make" title="Mau bikin apa?" />
+            <ChipRows label="Buat request per format" items={FORMATS.map((f) => formatChip(f.code))} />
+          </section>
+        </div>
+
+        {me.department && (
+          <section aria-labelledby="home-schedule" className="min-w-0">
+            <SectionTitle id="home-schedule" title={`Jadwal ${me.department}`} action={<SectionLink to="/calendar">Kalender</SectionLink>} />
+            <ScheduleCards items={upcoming} pending={dept.isPending} today={today} empty="Belum ada jadwal tayang ke depan." />
+          </section>
         )}
-
-        <Block tone="mint" title="Request kamu" titleId="home-status" action={<ArrowLink to="/requests" label="Lihat semua request kamu" />}>
-          <StageCircles
-            className="mt-4"
-            pending={mine.isPending}
-            stages={[
-              { label: "Perlu tindakan", value: needsMe.length, to: "/requests?status=action", focus: needsMe.length > 0 },
-              { label: "Berjalan", value: running.length, to: "/requests?status=active" },
-              { label: "Selesai", value: done.length, to: "/requests?status=done" },
-            ]}
-          />
-        </Block>
-
-        <section className="pt-3" aria-labelledby="home-recent">
-          <SectionTitle id="home-recent" title="Terbaru" action={items.length > 4 && <SectionLink to="/requests">Lihat semua</SectionLink>} />
-          {mine.isPending ? (
-            <ListSkeleton />
-          ) : mine.isError ? (
-            <Card>
-              <EmptyState icon={<ClipboardCheck className="size-6" />} title="Request belum bisa dimuat">
-                Tarik ulang halaman atau coba lagi sebentar lagi.
-              </EmptyState>
-            </Card>
-          ) : items.length === 0 ? (
-            <Card>
-              <EmptyState
-                icon={<ClipboardCheck className="size-6" />}
-                title="Belum ada request"
-                action={
-                  <ButtonLink to="/requests/new" icon={<Plus className="size-4" />}>
-                    Buat request pertama
-                  </ButtonLink>
-                }
-              >
-                Pilih format, isi jadwal tayang, lalu tulis brief-nya.
-              </EmptyState>
-            </Card>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {recent.map((r) => (
-                <RequestCard key={r.id} req={r} today={today} />
-              ))}
-            </div>
-          )}
-        </section>
       </div>
 
-      {me.department && (
-        <aside className="mt-4 min-w-0 xl:mt-[76px]">
-          <Block tone="sky" title={`Jadwal ${me.department}`} titleId="home-schedule" action={<ArrowLink to="/calendar" label="Buka kalender" />}>
-            <DateList items={upcoming} pending={dept.isPending} empty="Belum ada jadwal tayang ke depan." />
-          </Block>
-        </aside>
-      )}
+      <MorphPanel open={panel.openKey === "mine"} name="morph-mine" onClose={panel.close} labelledBy={panelTitle}>
+        <PanelHeader id={panelTitle} title="Request kamu">
+          {needsMe.length ? "Yang menunggu kamu ada di paling atas." : "Diurutkan dari jadwal tayang terdekat."}
+        </PanelHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-2">
+          <PanelRows items={ordered} today={today} />
+        </div>
+        <footer className="flex shrink-0 gap-2 px-5 pt-3 pb-5">
+          <Link to="/requests" viewTransition className={buttonClass("light", "md", false, "flex-1")}>
+            Buka semua request
+          </Link>
+          <Link to="/requests/new" viewTransition className={PANEL_QUIET}>
+            <Plus className="size-4" aria-hidden />
+            Buat
+          </Link>
+        </footer>
+      </MorphPanel>
     </div>
   );
 }
@@ -289,187 +246,219 @@ function myTasks(items: RequestItem[], meId: string): RequestItem[] {
   );
 }
 
-function AdminFocus({ items, today, pending }: { items: RequestItem[]; today: string; pending: boolean }) {
-  const { settings } = useSession();
-  const policy = settings.policy;
-  if (pending) return <Skeleton className="h-[136px] w-full rounded-card" />;
-  if (items.length === 0) {
-    return (
-      <Block tone="blue" title="Antrean masih kosong" titleId="home-focus">
-        <p className="mt-2 max-w-[46ch] text-sm">Impor request dari Content Matrix supaya antrean dan kalender langsung terisi.</p>
-        <div className="mt-5">
-          <ButtonLink to="/admin/import" variant="light" icon={<FileUp className="size-4" />}>
-            Impor Content Matrix
-          </ButtonLink>
-        </div>
-      </Block>
-    );
-  }
-  const fresh = items.filter((r) => r.status === "submitted").length;
-  const escalated = items.filter((r) => isEscalated(r, today, policy)).length;
-  if (escalated) {
-    return (
-      <AlertCard
-        title="Menunggu terlalu lama"
-        to="/requests?status=attention"
-        linkLabel="Buka request yang menunggu terlalu lama"
-        body={
-          <>
-            <Mark>{escalated} request</Mark> lewat H+{policy.escalationDays} tanpa respons. Terima atau kembalikan brief-nya dulu.
-          </>
-        }
-      />
-    );
-  }
+function QuotaList({ items, departments, today, policy }: { items: RequestItem[]; departments: Department[]; today: string; policy: Policy }) {
+  const active = departments.filter((d) => d.active);
+  if (!active.length) return <p className="text-sm text-muted">Belum ada divisi aktif.</p>;
   return (
-    <AlertCard
-      title={fresh ? "Brief baru masuk" : "Antrean brief bersih"}
-      to={fresh ? "/requests?status=submitted" : "/requests"}
-      linkLabel="Buka antrean"
-      body={
-        fresh ? (
-          <>
-            <Mark>{fresh} brief</Mark> menunggu dicek. Terima yang lengkap, kembalikan yang kurang dengan catatan.
-          </>
-        ) : (
-          "Tidak ada brief baru. Pantau desain yang sedang berjalan."
-        )
-      }
-    />
+    <ul className="space-y-3.5">
+      {active.map((d) => {
+        const used = weeklyUsed(items, d.name, today);
+        const full = used >= policy.weeklyCap;
+        return (
+          <li key={d.id}>
+            <div className="flex items-baseline justify-between gap-3 text-meta">
+              <span className="truncate font-medium text-ink-soft">{d.name}</span>
+              <span className={cx("font-mono font-medium tabular", full ? "text-amber" : "text-ink")}>
+                {used}/{policy.weeklyCap}
+              </span>
+            </div>
+            <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-gray-soft" aria-hidden>
+              <span
+                className={cx("block h-full origin-left rounded-full animate-grow-x", full ? "bg-block-amber" : "bg-brand-x")}
+                style={{ transform: `scaleX(${Math.min(1, used / Math.max(policy.weeklyCap, 1))})` }}
+              />
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-/** A figure on the blue block, after the reference's revenue sub-cards. */
-function Figure({ label, value, note, to, pending }: { label: string; value: number; note: string; to: string; pending: boolean }) {
+type StatTab = "bulan" | "format" | "divisi" | "kuota";
+
+/** The figures that used to fill four blocks, in one card with a tab per view. The tab lives in the URL. */
+function Insights({ items, today, pending }: { items: RequestItem[]; today: string; pending: boolean }) {
+  const { settings, departments } = useSession();
+  const policy = settings.policy;
+  const [params, setParams] = useSearchParams();
+  const tabs: { value: StatTab; label: string }[] = [
+    { value: "bulan", label: "Bulan" },
+    { value: "format", label: "Format" },
+    { value: "divisi", label: "Divisi" },
+    ...(policy.weeklyMode !== "off" ? [{ value: "kuota" as const, label: "Kuota" }] : []),
+  ];
+  const raw = params.get("stat");
+  const tab: StatTab = tabs.find((t) => t.value === raw)?.value ?? "bulan";
+  const divisions = useMemo(() => divisionCounts(items, departments), [items, departments]);
+  const setTab = (v: StatTab) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        if (v === "bulan") next.delete("stat");
+        else next.set("stat", v);
+        return next;
+      },
+      { replace: true, preventScrollReset: true },
+    );
+  const note: Record<StatTab, string> = {
+    bulan: "Jadwal tayang 12 bulan terakhir, tanpa yang batal atau ditolak",
+    format: "Format konten, 12 bulan terakhir",
+    divisi: "Request per divisi, semua periode dan status",
+    kuota: "Request konten yang masuk minggu ini",
+  };
+
   return (
-    <Link to={to} viewTransition className="press flex min-w-0 flex-col rounded-[22px] bg-white/14 p-4 transition-colors duration-200 hover:bg-white/22">
-      <span className="truncate font-display text-[20px] leading-6 font-semibold uppercase">{label}</span>
-      {pending ? <Skeleton className="mt-3 h-9 w-14" /> : <span className="mt-2 text-[40px] leading-[44px] font-semibold tabular">{value}</span>}
-      <span className="mt-1 truncate text-label">{note}</span>
-    </Link>
+    <section aria-labelledby="home-stats">
+      <SectionTitle id="home-stats" title="Statistik" />
+      <div className="card p-4 [--block-chip:var(--color-gray-soft)] [--block-muted:var(--color-muted)] sm:p-5">
+        <Tabs options={tabs} value={tab} onChange={setTab} label="Pilih statistik" idBase="home-stat" />
+        <div id="home-stat-panel" role="tabpanel" aria-labelledby={`home-stat-tab-${tab}`} className="mt-4 animate-fade-in" key={tab}>
+          <p className="font-mono text-label text-muted">{note[tab]}</p>
+          {tab === "bulan" && <MonthlyChart items={items} today={today} pending={pending} onSurface />}
+          {tab === "format" && <FormatBars items={items} today={today} pending={pending} />}
+          {tab === "divisi" && <DivisionTable rows={divisions} pending={pending} />}
+          {tab === "kuota" && (
+            <div className="mt-4">
+              <QuotaList items={items} departments={departments} today={today} policy={policy} />
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
 function AdminHome() {
-  const { me, settings, departments, pendingUsers } = useSession();
+  const { me, settings, pendingUsers } = useSession();
   const today = todayWIB();
   const policy = settings.policy;
   const all = useRequests("all");
   const items = useMemo(() => all.data ?? [], [all.data]);
+  const panel = useMorphPanel<"tasks">();
+  const front = useRef<HTMLElement>(null);
+  const panelTitle = useId();
 
   const count = (s: Status) => items.filter((r) => r.status === s).length;
-  const active = items.filter((r) => OPEN_STATUSES.includes(r.status)).length;
-  const attention = items.filter((r) => isEscalated(r, today, policy) || isOverdue(r, today));
-  const tasks = myTasks(items, me.id);
+  const open = items.filter((r) => OPEN_STATUSES.includes(r.status));
+  const attention = items.filter((r) => isEscalated(r, today, policy) || isOverdue(r, today)).sort(byPublishDate);
+  const tasks = myTasks(items, me.id).sort(byPublishDate);
+  const attentionOnly = attention.filter((r) => !tasks.includes(r));
   const week = items
     .filter((r) => r.publishDate && r.publishDate >= today && r.publishDate <= addDays(today, 7) && OPEN_STATUSES.includes(r.status))
-    .sort((a, b) => a.publishDate.localeCompare(b.publishDate));
-  const busiest = STAT_STATUSES.reduce((a, s) => (count(s) > count(a) ? s : a), STAT_STATUSES[0]!);
+    .sort(byPublishDate);
+  const fresh = count("submitted");
+  const escalated = items.filter((r) => isEscalated(r, today, policy)).length;
+
+  let pill: { tone: PillTone; badge: ReactNode; to: string; text: string };
+  if (!all.isPending && items.length === 0) {
+    pill = { tone: "accent", badge: <FileUp className="size-5" />, to: "/admin/import", text: "Antrean masih kosong. Impor dari Content Matrix" };
+  } else if (escalated) {
+    pill = { tone: "amber", badge: escalated, to: "/requests?status=attention", text: `${escalated} request lewat H+${policy.escalationDays} tanpa respons` };
+  } else if (fresh) {
+    pill = { tone: "amber", badge: fresh, to: "/requests?status=submitted", text: `${fresh} brief baru menunggu dicek` };
+  } else {
+    pill = { tone: "mint", badge: <Check className="size-5" />, to: "/requests", text: "Antrean brief bersih. Pantau desain yang berjalan" };
+  }
+
+  const shortcuts: ChipItem[] = [
+    { to: "/requests?status=submitted", label: "Brief baru", icon: <Inbox className="size-[18px]" />, tint: "mint", count: fresh },
+    { to: "/requests?status=attention", label: "Perlu perhatian", icon: <TriangleAlert className="size-[18px]" />, tint: "amber", count: attention.length },
+    { to: "/requests?mine=1", label: "Tugas saya", icon: <ClipboardCheck className="size-[18px]" />, tint: "sky", count: tasks.length },
+    { to: "/calendar", label: "Kalender", icon: <CalendarDays className="size-[18px]" />, tint: "sky" },
+    { to: "/requests/new", label: "Buat request", icon: <Plus className="size-[18px]" />, tint: "mint" },
+    { to: "/admin/import", label: "Impor Content Matrix", icon: <FileUp className="size-[18px]" /> },
+    { to: "/admin/users", label: "Pengguna", icon: <Users className="size-[18px]" />, count: pendingUsers || undefined },
+    { to: "/admin/settings", label: "Pengaturan", icon: <Settings2 className="size-[18px]" /> },
+  ];
 
   return (
-    <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-6">
-      <div className="min-w-0 space-y-5">
-        <TopBar tight action={<HeaderSearch placeholder="Cari judul atau kode" />} />
-        {!!pendingUsers && (
-          <Notice tone="amber" title={`${pendingUsers} akun baru menunggu persetujuan`}>
-            <p>Sampai disetujui, mereka hanya melihat request miliknya sendiri.</p>
-            <Link to="/admin/users" viewTransition className="inline-flex h-11 items-center font-semibold text-ink underline underline-offset-4">
-              Buka Pengguna
-            </Link>
-          </Notice>
+    <div className="space-y-6">
+      <TopBar tight bare action={<HeaderSearch placeholder="Cari judul atau kode" />} />
+
+      <HomeHero name={me.name || me.email} sub="Admin DCM">
+        {all.isPending ? (
+          <Skeleton className="mx-auto h-14 w-full max-w-[440px] rounded-full" />
+        ) : (
+          <HeroPill to={pill.to} tone={pill.tone} badge={pill.badge}>
+            <span className="line-clamp-2">{pill.text}</span>
+          </HeroPill>
         )}
-        <div className="xl:hidden">
-          <AdminFocus items={items} today={today} pending={all.isPending} />
+      </HomeHero>
+
+      {!!pendingUsers && (
+        <Notice tone="amber" title={`${pendingUsers} akun baru menunggu persetujuan`}>
+          <p>Sampai disetujui, mereka hanya melihat request miliknya sendiri.</p>
+          <Link to="/admin/users" viewTransition className="inline-flex h-11 items-center font-semibold text-ink underline underline-offset-4">
+            Buka Pengguna
+          </Link>
+        </Notice>
+      )}
+
+      <div className="space-y-9 xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start xl:gap-8 xl:space-y-0">
+        <div className="min-w-0 space-y-9">
+          <StatusCard ref={front} hidden={panel.openKey === "tasks"} labelledBy="home-status" data-tour="status">
+            <h2 id="home-status" className="text-h2 font-semibold text-ink">
+              {all.isPending ? "Antrean" : `${open.length} request aktif`}
+            </h2>
+            <NextUp items={open} today={today} empty="Belum ada jadwal tayang ke depan" />
+            <StatTiles
+              className="mt-5"
+              pending={all.isPending}
+              stats={STAT_STATUSES.map((s) => ({ label: STATUS_INFO[s].short, value: count(s), to: `/requests?status=${s}`, focus: s === "submitted" && fresh > 0 }))}
+            />
+            {all.isError && <p className="mt-3 text-sm text-coral">Antrean belum bisa dimuat. Tarik ulang halaman atau coba lagi sebentar lagi.</p>}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+              <p className="font-mono text-label text-muted">
+                Tugas saya {tasks.length}
+                {attention.length ? `, perlu perhatian ${attention.length}` : ""}
+              </p>
+              <Button aria-haspopup="dialog" className="ml-auto" disabled={all.isPending} onClick={() => front.current && panel.open("tasks", front.current, "morph-tasks")}>
+                Lihat tugas
+              </Button>
+            </div>
+          </StatusCard>
+
+          <section aria-labelledby="home-shortcuts">
+            <SectionTitle id="home-shortcuts" title="Pintasan" />
+            <ChipRows label="Pintasan admin" items={shortcuts} />
+          </section>
+
+          <Insights items={items} today={today} pending={all.isPending} />
         </div>
 
-        <Block tone="blue" title="Jadwal tayang" titleId="home-chart" action={<ArrowLink to="/calendar" label="Buka kalender" />}>
-          <p className="font-mono text-label">12 bulan terakhir, tanpa yang batal atau ditolak</p>
-          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_220px] lg:items-end lg:gap-5">
-            <MonthlyChart items={items} today={today} pending={all.isPending} />
-            <div className="mt-5 grid grid-cols-2 gap-3 lg:mt-0 lg:grid-cols-1">
-              <Figure label="Brief baru" value={count("submitted")} note="menunggu dicek" to="/requests?status=submitted" pending={all.isPending} />
-              <Figure label="Aktif" value={active} note="di antrean sekarang" to="/requests" pending={all.isPending} />
-            </div>
-          </div>
-        </Block>
-
-        <Block tone="mint" title="Status antrean" titleId="home-status" action={<ArrowLink to="/requests" label="Buka antrean" />}>
-          <StageCircles
-            className="mt-4"
-            pending={all.isPending}
-            stages={STAT_STATUSES.map((s) => ({ label: STATUS_INFO[s].short, value: count(s), to: `/requests?status=${s}`, focus: !all.isPending && count(s) > 0 && s === busiest }))}
-          />
-        </Block>
-
-        {attention.length > 0 && (
-          <section className="pt-3" aria-labelledby="home-attention">
-            <SectionTitle id="home-attention" title="Perlu perhatian" action={attention.length > 2 && <SectionLink to="/requests?status=attention">Lihat semua</SectionLink>} />
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {attention.slice(0, 2).map((r) => (
-                <RequestCard key={r.id} req={r} today={today} policy={policy} showRequester />
-              ))}
-            </div>
-          </section>
-        )}
-
-        <section className="pt-3" aria-labelledby="home-tasks">
-          <SectionTitle id="home-tasks" title="Tugas saya" action={tasks.length > 2 && <SectionLink to="/requests?mine=1">Lihat semua</SectionLink>} />
-          {all.isPending ? (
-            <ListSkeleton />
-          ) : tasks.length === 0 ? (
-            <p className="rounded-card bg-surface px-5 py-5 text-sm text-muted ring-1 ring-line">
-              Belum ada tugas untukmu. Atur peran tim kamu (PIC, desainer, sosmed) di menu Pengguna.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {tasks.slice(0, 2).map((r) => (
-                <RequestCard key={r.id} req={r} today={today} policy={policy} showRequester />
-              ))}
-            </div>
-          )}
+        <section aria-labelledby="home-week" className="min-w-0">
+          <SectionTitle id="home-week" title="Tayang 7 hari" action={<SectionLink to="/calendar">Kalender</SectionLink>} />
+          <ScheduleCards items={week.slice(0, 6)} pending={all.isPending} today={today} empty="Belum ada jadwal minggu ini." showDepartment />
         </section>
       </div>
 
-      <aside className="mt-5 min-w-0 space-y-5 xl:mt-[76px]">
-        <div className="hidden xl:block">
-          <AdminFocus items={items} today={today} pending={all.isPending} />
+      <MorphPanel open={panel.openKey === "tasks"} name="morph-tasks" onClose={panel.close} labelledBy={panelTitle}>
+        <PanelHeader id={panelTitle} title="Tugas saya">
+          {tasks.length ? "Sebagai PIC, desainer, atau sosmed, diurutkan dari tayang terdekat." : "Belum ada tugas untukmu."}
+        </PanelHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-2">
+          {tasks.length ? (
+            <PanelRows items={tasks.slice(0, 6)} today={today} showDepartment />
+          ) : (
+            <p className="rounded-[20px] bg-(--block-chip) px-4 py-4 text-sm text-(--block-muted)">Atur peran tim kamu (PIC, desainer, sosmed) di menu Pengguna.</p>
+          )}
+          {attentionOnly.length > 0 && (
+            <>
+              <h3 className="mt-5 mb-2 px-2 text-sm font-semibold">Perlu perhatian</h3>
+              <PanelRows items={attentionOnly.slice(0, 4)} today={today} showDepartment />
+            </>
+          )}
         </div>
-        <Block tone="sky" title="Tayang 7 hari" titleId="home-week" action={<ArrowLink to="/calendar" label="Buka kalender" />}>
-          <DateList items={week.slice(0, 5)} pending={all.isPending} empty="Belum ada jadwal minggu ini." showDepartment />
-        </Block>
-        <Block tone="mist" title="Format konten" titleId="home-formats">
-          <p className="font-mono text-label text-(--block-muted)">12 bulan terakhir</p>
-          <FormatBars items={items} today={today} pending={all.isPending} />
-        </Block>
-        {policy.weeklyMode !== "off" && (
-          <Block tone="surface" title="Kuota minggu ini" titleId="home-quota">
-            <ul className="mt-4 space-y-3.5">
-              {departments
-                .filter((d) => d.active)
-                .map((d) => {
-                  const used = weeklyUsed(items, d.name, today);
-                  const full = used >= policy.weeklyCap;
-                  return (
-                    <li key={d.id}>
-                      <div className="flex items-baseline justify-between gap-3 text-meta">
-                        <span className="truncate font-medium text-ink-soft">{d.name}</span>
-                        <span className={cx("font-mono font-medium tabular", full ? "text-amber" : "text-ink")}>
-                          {used}/{policy.weeklyCap}
-                        </span>
-                      </div>
-                      <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-gray-soft" aria-hidden>
-                        <span
-                          className={cx("block h-full origin-left rounded-full animate-grow-x", full ? "bg-block-amber" : "bg-brand-x")}
-                          style={{ transform: `scaleX(${Math.min(1, used / Math.max(policy.weeklyCap, 1))})` }}
-                        />
-                      </span>
-                    </li>
-                  );
-                })}
-            </ul>
-          </Block>
-        )}
-      </aside>
+        <footer className="flex shrink-0 gap-2 px-5 pt-3 pb-5">
+          <Link to="/requests" viewTransition className={buttonClass("light", "md", false, "flex-1")}>
+            Buka antrean
+          </Link>
+          <Link to="/requests?mine=1" viewTransition className={PANEL_QUIET}>
+            Semua tugas
+          </Link>
+        </footer>
+      </MorphPanel>
     </div>
   );
 }

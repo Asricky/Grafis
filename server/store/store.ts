@@ -350,6 +350,64 @@ export class Store {
     });
   }
 
+  /**
+   * Writes one Content Matrix sync in one batch: changed requests, new requests, new programs and
+   * their activity. Each change is checked against the stored row: a field someone changed since
+   * the plan was made keeps their value, and the next sync takes it from there.
+   */
+  async applyMatrixSync(input: {
+    updates: Array<{ id: string; set: Partial<RequestItem>; expect: Partial<RequestItem>; matrix: RequestItem["matrix"] }>;
+    creates: RequestItem[];
+    programs: Program[];
+    activity: Activity[];
+  }): Promise<{ updated: number; created: number }> {
+    if (!input.updates.length && !input.creates.length && !input.programs.length && !input.activity.length) return { updated: 0, created: 0 };
+    return withLock(`${this.ns}:create-request`, async () => {
+      const snap = await this.snapshot(true);
+      const header = snap.headers[REQUESTS.name]?.length ? snap.headers[REQUESTS.name]! : headerOf(REQUESTS);
+      const located = new Map(snap.requests.map((r) => [r.item.id, r]));
+      const ops: WriteOp[] = [];
+      const now = nowIso();
+      let updated = 0;
+      for (const u of input.updates) {
+        const at = located.get(u.id);
+        if (!at) continue;
+        const cur = at.item;
+        const next: RequestItem = { ...cur, matrix: u.matrix };
+        for (const key of Object.keys(u.set) as Array<keyof RequestItem>) {
+          if (JSON.stringify(cur[key]) === JSON.stringify(u.expect[key])) (next as unknown as Record<string, unknown>)[key] = u.set[key];
+        }
+        const dataChanged = Object.keys(u.set).length > 0;
+        const saved: RequestItem = { ...next, version: cur.version + 1, updatedAt: dataChanged ? now : cur.updatedAt };
+        ops.push({ type: "update", tab: REQUESTS.name, rowNumber: at.rowNumber, row: encodeRow(REQUESTS, header, saved) });
+        updated++;
+      }
+      const codes = snap.requests.map((r) => r.item.code);
+      const known = new Set(snap.requests.map((r) => r.item.sourceRef).filter(Boolean));
+      const creates = input.creates.filter((c) => !c.sourceRef || !known.has(c.sourceRef));
+      for (const c of creates) {
+        c.code = Store.nextCode(codes, c.submittedAt || todayWIB());
+        codes.push(c.code);
+      }
+      if (creates.length) ops.push({ type: "append", tab: REQUESTS.name, rows: creates.map((c) => encodeRow(REQUESTS, header, c)) });
+      if (input.programs.length) {
+        const progHeader = snap.headers[PROGRAMS.name]?.length ? snap.headers[PROGRAMS.name]! : headerOf(PROGRAMS);
+        ops.push({ type: "append", tab: PROGRAMS.name, rows: input.programs.map((p) => encodeRow(PROGRAMS, progHeader, p)) });
+      }
+      const ids = new Set([...located.keys(), ...creates.map((c) => c.id)]);
+      const acts = input.activity.filter((a) => ids.has(a.requestId));
+      if (acts.length) ops.push({ type: "append", tab: ACTIVITY.name, rows: this.activityRows(await this.activityHeader(), acts) });
+      if (ops.length) await this.commit(ops);
+      return { updated, created: creates.length };
+    });
+  }
+
+  /** Every activity row, for the matrix sync's first look at requests imported earlier. */
+  async allActivity(): Promise<Activity[]> {
+    const g = await this.grids("activity");
+    return decodeTable(ACTIVITY, g[ACTIVITY.name]).map((a) => a.item);
+  }
+
   async addActivity(acts: Activity[]): Promise<void> {
     if (!acts.length) return;
     await this.commit([{ type: "append", tab: ACTIVITY.name, rows: this.activityRows(await this.activityHeader(), acts) }]);

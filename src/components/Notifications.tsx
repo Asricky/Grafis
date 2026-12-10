@@ -121,6 +121,7 @@ export function NotificationBell({ className }: { className?: string }) {
       <button
         type="button"
         onClick={show}
+        data-tour="bell"
         aria-label={unread ? `Notifikasi, ${unread} baru` : "Notifikasi"}
         title="Notifikasi"
         className={cx(

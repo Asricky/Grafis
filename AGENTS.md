@@ -57,7 +57,7 @@ Read [README.md](README.md) for what the app does and [docs/SETUP.md](docs/SETUP
 - Motion stays short and answers what the user did: view transitions between pages (`viewTransition` on links and `navigate`), direction-aware slides for tabs, wizard steps, and calendar months, `press` feedback on buttons, and `scaleX` for progress bars. Never animate `width`. `src/styles.css` switches animations off under `prefers-reduced-motion`.
 - From `lg` up, navigation is the dark glass side rail in `src/app/Shell.tsx` (`SideRail`), 100px wide with its inset, and the page is centred in what is left. The logo and the avatar hold its ends; the + and the destinations sit centred between them. Installing the app lives in Akun, not on the rail. Anything fixed that should centre over the page, such as `FloatingBar`, offsets itself by the rail.
 - Charts follow the dataviz rules: one hue for one series, figures counted from real requests only, a label on the one or two values that matter, and a hover and focus tooltip for the rest. No donuts: part-to-whole is ranked bars. The Home dashboard pieces are in `src/components/Dashboard.tsx`.
-- The sign-in loop is a Remotion project in `motion/`. Its README says how to render it and copy it into `public/motion/`.
+- The sign-in loop and the clips in the PJ onboarding tour (`src/components/Tour.tsx`) are a Remotion project in `motion/`. Its README says how to render them and copy them into `public/motion/`. Tour steps point at controls through `data-tour` attributes; keep them when you move those controls.
 - Swipes use `useSwipe` from `src/lib/gestures.ts`. Put `touch-pan-y` on the swiped element so vertical scrolling still works.
 
 Layout traps this codebase already hit:

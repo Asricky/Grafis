@@ -26,10 +26,12 @@ import { isImportTab } from "../shared/importer";
 import type { ActivityFeedItem, AppConfig, AppSettings, Bootstrap, CalendarItem, Department, Program, User } from "../shared/types";
 import { availableActions, canEdit, isOwner } from "../shared/workflow";
 import { adminEmails, devLoginEnabled, isLocalhost, sheetsConfigured, type Env } from "./env";
+import { ensureDemoPj } from "./devSeed";
 import { verifyGoogleIdToken } from "./google/idToken";
 import { parseServiceAccount, serviceAccountEmail } from "./google/serviceAccount";
 import { SheetsApi } from "./google/sheetsApi";
 import { addComment, canView, createRequest, importRows, patchRequest, runAction, summarize, toPublicUser } from "./services/requests";
+import { SYNC_KEY, autoSync, readSyncState, syncNow, type SyncSettings } from "./services/matrixSync";
 import { limiter } from "./limits";
 import { hashPassword, nameKey, temporaryPassword, verifyPassword } from "./password";
 import { COOKIE, clearCookieHeader, cookieHeader, createSession, needsRefresh, readSession, sessionSecret } from "./session";
@@ -131,6 +133,22 @@ async function body<S extends z.ZodType>(c: C, schema: S): Promise<z.infer<S>> {
 
 function secure(c: C) {
   return new URL(c.req.url).protocol === "https:";
+}
+
+function sheetsApiFor(env: Env): SheetsApi {
+  return new SheetsApi(parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT));
+}
+
+/** Starts a background Content Matrix sync after the response (see services/matrixSync.ts). */
+function kickSync(c: C, gapMs: number) {
+  if (!c.env.GOOGLE_SERVICE_ACCOUNT) return;
+  let ctx: { waitUntil(p: Promise<unknown>): void };
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    return;
+  }
+  ctx.waitUntil(autoSync(c.env, c.get("store"), c.req.url, () => sheetsApiFor(c.env), gapMs));
 }
 
 async function startSession(c: C, user: User) {
@@ -311,7 +329,13 @@ app.post("/auth/google", async (c) => {
 
 app.post("/auth/dev", async (c) => {
   if (!devLoginEnabled(c.env, c.req.url)) throw new HttpError(404, "Endpoint tidak ditemukan.");
-  const { email, name, role } = await jsonObject(c);
+  const { email, name, role, demo } = await jsonObject(c);
+  if (demo === "pj") {
+    // The ready-made PJ with sample requests, for trying the PJ side without setting one up.
+    const user = await ensureDemoPj(await getStore(c.env, c.req.url));
+    await startSession(c, user);
+    return c.json({ me: user, needsProfile: needsProfile(user) });
+  }
   const clean = String(email ?? "").trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) throw new HttpError(400, "E-mail tidak valid.");
   return loginUser(c, { email: clean, name: String(name ?? "").trim().slice(0, 80), picture: "" }, { role: role === "admin" ? "admin" : "requester", approved: true });
@@ -431,6 +455,8 @@ app.use("/settings", auth, admin);
 app.use("/departments", auth, admin);
 app.use("/programs", auth, admin);
 app.use("/import/*", auth, admin);
+app.use("/matrix", auth, admin);
+app.use("/matrix/*", auth, admin);
 
 app.get("/bootstrap", async (c) => {
   const me = c.get("me");
@@ -452,6 +478,7 @@ app.get("/bootstrap", async (c) => {
     serviceAccountEmail: me.role === "admin" ? serviceAccountEmail(c.env.GOOGLE_SERVICE_ACCOUNT) : undefined,
     pendingUsers: me.role === "admin" ? snap.users.filter((u) => u.item.status === "pending").length : undefined,
   };
+  kickSync(c, 60_000);
   return c.json(data);
 });
 
@@ -529,6 +556,7 @@ app.get("/requests", async (c) => {
     items = items.filter((r) => r.department === me.department && canView(r, me));
   } else if (me.role !== "admin") throw new HttpError(403, "Khusus admin DCM.");
   items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  kickSync(c, 60_000);
   return c.json({ items: items.map((r) => summarize(r, me.role === "admin" || isOwner(r, me))) });
 });
 
@@ -537,6 +565,7 @@ app.post("/requests", async (c) => {
   if (needsProfile(me)) throw new HttpError(400, "Lengkapi profil dulu.", { code: "needs_profile" });
   const input = await body(c, requestInputSchema);
   const item = await createRequest(c.get("store"), me, input);
+  kickSync(c, 0);
   return c.json({ item }, 201);
 });
 
@@ -560,12 +589,14 @@ app.get("/requests/:id", async (c) => {
 app.patch("/requests/:id", async (c) => {
   const input = await body(c, requestPatchSchema);
   const item = await patchRequest(c.get("store"), c.get("me"), c.req.param("id"), input);
+  kickSync(c, 0);
   return c.json({ item });
 });
 
 app.post("/requests/:id/actions", async (c) => {
   const input = await body(c, actionSchema);
   const item = await runAction(c.get("store"), c.get("me"), c.req.param("id"), input);
+  kickSync(c, 0);
   return c.json({ item });
 });
 
@@ -754,7 +785,7 @@ app.post("/import/sheet", async (c) => {
   const id = spreadsheetIdFrom(String(url ?? ""));
   if (!id) throw new HttpError(400, "Tempel link Google Sheets yang valid.");
   if (!c.env.GOOGLE_SERVICE_ACCOUNT) throw new HttpError(503, "Impor dari Google Sheets butuh service account. Pakai upload .xlsx dulu.");
-  const api = new SheetsApi(parseServiceAccount(c.env.GOOGLE_SERVICE_ACCOUNT));
+  const api = sheetsApiFor(c.env);
   const meta = (await api.meta(id, "sheets.properties(title,gridProperties(rowCount))")) as {
     sheets?: Array<{ properties?: { title?: string; gridProperties?: { rowCount?: number } } }>;
   };
@@ -765,7 +796,7 @@ app.post("/import/sheet", async (c) => {
   const params = new URLSearchParams({
     includeGridData: "true",
     fields:
-      "properties.title,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue,effectiveValue,effectiveFormat.numberFormat.type,hyperlink,textFormatRuns.format.link.uri))))",
+      "properties.title,sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue,effectiveValue,effectiveFormat.numberFormat.type,hyperlink,textFormatRuns.format.link.uri,chipRuns.chip.richLinkProperties.uri))))",
   });
   // Read each tab to its last row (a year of requests fits easily under the cap).
   for (const t of tabs) params.append("ranges", `'${t.title.replace(/'/g, "''")}'!A1:CZ${Math.min(Math.max(t.rows, 1), 3000)}`);
@@ -782,4 +813,45 @@ app.post("/import/commit", async (c) => {
   }
   const result = await importRows(c.get("store"), c.get("me"), rows);
   return c.json(result);
+});
+
+// ---- admin: Content Matrix sync ----------------------------------------------
+
+app.get("/matrix", async (c) => {
+  const snap = await c.get("store").snapshot();
+  const { settings, status } = readSyncState(snap);
+  return c.json({
+    settings,
+    status,
+    sheetUrl: snap.settings.org.sheetUrl,
+    serviceAccountEmail: serviceAccountEmail(c.env.GOOGLE_SERVICE_ACCOUNT),
+    ready: !!c.env.GOOGLE_SERVICE_ACCOUNT && !!spreadsheetIdFrom(snap.settings.org.sheetUrl ?? ""),
+  });
+});
+
+app.put("/matrix", async (c) => {
+  const { enabled } = await jsonObject(c);
+  if (typeof enabled !== "boolean") throw new HttpError(400, "Pilih nyala atau mati.");
+  if (enabled) {
+    const snap = await c.get("store").snapshot();
+    if (!c.env.GOOGLE_SERVICE_ACCOUNT || !spreadsheetIdFrom(snap.settings.org.sheetUrl ?? "")) throw new HttpError(400, "Isi link Content Matrix dan service account Google dulu.");
+  }
+  const me = c.get("me");
+  const value: SyncSettings = { enabled, at: nowIso(), by: me.name || me.email };
+  await c.get("store").saveSetting(SYNC_KEY, value, me.email);
+  if (enabled) kickSync(c, 0);
+  return c.json({ settings: value });
+});
+
+app.post("/matrix/run", async (c) => {
+  const { dryRun } = await jsonObject(c);
+  if (!c.env.GOOGLE_SERVICE_ACCOUNT) throw new HttpError(503, "Sinkron butuh service account Google. Isi GOOGLE_SERVICE_ACCOUNT dulu.");
+  const me = c.get("me");
+  const status = await syncNow(sheetsApiFor(c.env), c.get("store"), c.req.url, {
+    dryRun: dryRun === true,
+    force: true,
+    manual: true,
+    actor: me.name || me.email,
+  });
+  return c.json({ status });
 });

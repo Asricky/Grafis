@@ -63,8 +63,8 @@ export class SheetsApi {
     return res.json();
   }
 
-  async batchGet(spreadsheetId: string, ranges: string[]): Promise<Array<{ range: string; values?: unknown[][] }>> {
-    const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER", majorDimension: "ROWS" });
+  async batchGet(spreadsheetId: string, ranges: string[], majorDimension: "ROWS" | "COLUMNS" = "ROWS"): Promise<Array<{ range: string; values?: unknown[][] }>> {
+    const params = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER", majorDimension });
     for (const r of ranges) params.append("ranges", r);
     const res = await this.call(`${BASE}/${encodeURIComponent(spreadsheetId)}/values:batchGet?${params}`);
     const body = (await res.json()) as { valueRanges?: Array<{ range: string; values?: unknown[][] }> };
@@ -77,6 +77,12 @@ export class SheetsApi {
       body: JSON.stringify({ requests }),
     });
     return res.json() as Promise<{ replies?: unknown[] }>;
+  }
+
+  /** `spreadsheets.get` with ranges and a field mask, parsed. */
+  async get(spreadsheetId: string, params: URLSearchParams): Promise<unknown> {
+    const res = await this.call(`${BASE}/${encodeURIComponent(spreadsheetId)}?${params}`);
+    return res.json();
   }
 
   /** Raw `spreadsheets.get` response, streamed to the browser for client-side parsing (keeps Worker CPU low). */

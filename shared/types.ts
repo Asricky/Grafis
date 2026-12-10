@@ -1,4 +1,5 @@
 import type { Kind, OrgSettings, Role, Service, Status, TeamRole } from "./constants";
+import type { MatrixLink } from "./matrix";
 import type { Policy } from "./policy";
 
 export interface User {
@@ -87,8 +88,10 @@ export interface RequestItem {
   createdAt: string;
   updatedAt: string;
   version: number;
-  source: "app" | "import";
+  source: "app" | "import" | "matrix";
   sourceRef: string;
+  /** Its row in the Content Matrix, when the matrix sync is on. */
+  matrix: MatrixLink | null;
 }
 
 /** Calendar entries other departments can see: no brief, no people. */

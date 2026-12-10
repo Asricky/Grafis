@@ -1,4 +1,5 @@
 import { useMediaQuery } from "../lib/media";
+import { motionSrc } from "../lib/motion";
 import { cx } from "./ui";
 
 const LABEL = "Animasi alur request: status berganti dari Baru, Didesain, Review, sampai Siap tayang sementara posternya jadi.";
@@ -14,11 +15,11 @@ export function AuthMotion({ className }: { className?: string }) {
   return (
     <div className={cx("relative isolate block aspect-square overflow-hidden rounded-[24px] bg-raised shadow-raised ring-1 ring-line", className)}>
       {reduced ? (
-        <img src="/motion/auth-loop-ready.jpg" alt={LABEL} width={720} height={720} className="size-full object-cover" />
+        <img src={motionSrc("auth-loop-ready.jpg")} alt={LABEL} width={720} height={720} className="size-full object-cover" />
       ) : (
         <video
-          src="/motion/auth-loop.mp4"
-          poster="/motion/auth-loop-start.jpg"
+          src={motionSrc("auth-loop.mp4")}
+          poster={motionSrc("auth-loop-start.jpg")}
           role="img"
           aria-label={LABEL}
           autoPlay

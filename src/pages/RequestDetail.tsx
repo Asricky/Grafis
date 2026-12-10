@@ -35,7 +35,7 @@ import { useComment, useRequest, useUsers } from "../lib/hooks";
 import { ActionSheet, ManageSheet } from "../components/ActionSheet";
 import { FloatingBar } from "../components/FloatingBar";
 import { PageHeader } from "../components/PageHeader";
-import { FormatTile, LinkCard } from "../components/RequestBits";
+import { DatePoster, LinkCard } from "../components/RequestBits";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/Toast";
 import { ProductionTrack } from "../components/Track";
@@ -69,23 +69,28 @@ function nextHint(req: RequestItem, owner: boolean, isAdmin: boolean): string {
   }
 }
 
-/** The request's identity, after the reference's centred job header, with the production track under it. */
+/**
+ * The request's identity, in the shape of the card that opens from Home's schedule: the publish
+ * date as a large poster, where it stands, the title, then the production track.
+ */
 function Header({ req }: { req: RequestItem }) {
   return (
-    <section className="card px-5 pt-6 pb-5 text-center animate-rise-in sm:px-6">
-      <FormatTile format={req.format} size={64} className="mx-auto" />
-      <h2 className="mx-auto mt-4 max-w-[28ch] text-h2 font-bold">{req.title}</h2>
-      <p className="mt-1 text-meta text-muted">
-        {formatLabel(req.format)}, {req.department}
-      </p>
-      <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-        <StatusPill status={req.status} full />
-        <Pill tone="gray" className="tabular">
-          {req.code}
-        </Pill>
-      </div>
-      <div className="mt-6 border-t border-line pt-5 text-left">
-        <ProductionTrack req={req} />
+    <section className="rounded-card bg-raised p-2 shadow-raised ring-1 ring-line animate-rise-in">
+      <DatePoster date={req.publishDate} format={req.format} size="lg" />
+      <div className="px-3 pt-4 pb-3 sm:px-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StatusPill status={req.status} full />
+          <Pill tone="gray" className="tabular">
+            {req.code}
+          </Pill>
+        </div>
+        <h2 className="mt-2.5 text-h2 font-semibold [overflow-wrap:anywhere]">{req.title}</h2>
+        <p className="mt-1 text-meta text-muted">
+          {formatLabel(req.format)}, {req.department}
+        </p>
+        <div className="mt-5 border-t border-line pt-5">
+          <ProductionTrack req={req} />
+        </div>
       </div>
     </section>
   );
@@ -108,7 +113,7 @@ function Details({ req }: { req: RequestItem }) {
     ],
     ...(req.kind === "content" ? ([["Layanan", SERVICE_LABEL[req.service]]] as Array<[string, ReactNode]>) : []),
     ["Divisi", req.program ? `${req.department}, ${req.program}` : req.department],
-    ["Dikirim", `${req.submittedAt ? fmtStamp(req.submittedAt) : "Tanpa tanggal"}${req.source === "import" ? ", impor Content Matrix" : ""}`],
+    ["Dikirim", `${req.submittedAt ? fmtStamp(req.submittedAt) : "Tanpa tanggal"}${req.source === "import" ? ", impor Content Matrix" : req.source === "matrix" ? ", dari Content Matrix" : ""}`],
   ];
   if (req.scheduleNote) rows.push(["Catatan jadwal", req.scheduleNote]);
   return (
@@ -295,16 +300,17 @@ function DetailSkeleton() {
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8" aria-busy aria-label="Memuat request">
       <div className="min-w-0 space-y-5">
-        <div className="card flex flex-col items-center px-5 pt-6 pb-5">
-          <Skeleton className="size-16 rounded-tile" />
-          <Skeleton className="mt-4 h-5 w-3/4" />
-          <Skeleton className="mt-2 h-5 w-1/2" />
-          <Skeleton className="mt-3 h-3 w-1/3" />
-          <div className="mt-3 flex gap-1.5">
-            <Skeleton className="h-6 w-28 rounded-tag" />
-            <Skeleton className="h-6 w-16 rounded-tag" />
+        <div className="rounded-card bg-raised p-2 ring-1 ring-line">
+          <Skeleton className="h-40 w-full rounded-[24px]" />
+          <div className="px-3 pt-4 pb-3">
+            <div className="flex gap-1.5">
+              <Skeleton className="h-6 w-28 rounded-tag" />
+              <Skeleton className="h-6 w-16 rounded-tag" />
+            </div>
+            <Skeleton className="mt-3 h-6 w-3/4" />
+            <Skeleton className="mt-2 h-3 w-1/3" />
+            <Skeleton className="mt-8 h-1 w-full" />
           </div>
-          <Skeleton className="mt-8 h-1 w-full" />
         </div>
         <Skeleton className="h-[68px] w-full rounded-card" />
         <Skeleton className="h-[52px] w-full rounded-full" />

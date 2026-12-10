@@ -4,6 +4,7 @@ import { CalendarDays, ClipboardList, FileUp, House, Plus, Settings, UserRound, 
 import { applyUpdate, usePwa } from "../lib/pwa";
 import { BrandMark } from "../components/AuthChrome";
 import { Avatar, Button, cx } from "../components/ui";
+import { TourHost } from "../components/Tour";
 import { useSession } from "./session";
 
 type Icon = ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -40,10 +41,14 @@ const supportsViewTransitions = typeof document !== "undefined" && typeof docume
 /** Where the tab bar puts each tab: two on each side of the +. */
 const SLOT = [0, 1, 3, 4];
 
+/** The onboarding tour (components/Tour.tsx) points at these tabs. */
+const TOUR_TARGET: Record<string, string | undefined> = { "/calendar": "calendar", "/profile": "profile" };
+
 function TabLink({ item, active }: { item: NavItem; active: boolean }) {
   return (
     <NavLink
       to={item.to}
+      data-tour={TOUR_TARGET[item.to]}
       end={item.to === "/"}
       viewTransition
       aria-label={item.label}
@@ -85,6 +90,7 @@ function BottomNav({ items, active }: { items: NavItem[]; active: number }) {
             <Link
               to="/requests/new"
               viewTransition
+              data-tour="new"
               aria-label="Buat request"
               title="Buat request"
               className="press inline-flex size-12 items-center justify-center rounded-full bg-brand-blue text-white shadow-fab transition-colors duration-200 hover:bg-accent-hover"
@@ -116,7 +122,7 @@ const railItem = (isActive: boolean) =>
 
 function RailLink({ item, end }: { item: NavItem; end?: boolean }) {
   return (
-    <NavLink to={item.to} end={end} viewTransition className={({ isActive }) => railItem(isActive)}>
+    <NavLink to={item.to} end={end} viewTransition data-tour={TOUR_TARGET[item.to]} className={({ isActive }) => railItem(isActive)}>
       {({ isActive }) => (
         <>
           <item.icon className="size-[21px]" strokeWidth={isActive ? 2.3 : 1.9} />
@@ -146,6 +152,7 @@ function SideRail({ items, isAdmin }: { items: NavItem[]; isAdmin: boolean }) {
           <Link
             to="/requests/new"
             viewTransition
+            data-tour="new"
             aria-label="Buat request"
             title="Buat request"
             className="press mb-3 inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-brand-blue text-white shadow-fab transition-colors duration-200 hover:bg-accent-hover"
@@ -168,7 +175,7 @@ function SideRail({ items, isAdmin }: { items: NavItem[]; isAdmin: boolean }) {
         </div>
       </div>
       <div className="flex shrink-0 flex-col items-center">
-        <NavLink to="/profile" viewTransition aria-label="Akun" title="Akun" className={({ isActive }) => cx("press mt-1 rounded-full", isActive && "ring-2 ring-brand-mint ring-offset-2 ring-offset-block-ink")}>
+        <NavLink to="/profile" viewTransition data-tour="profile" aria-label="Akun" title="Akun" className={({ isActive }) => cx("press mt-1 rounded-full", isActive && "ring-2 ring-brand-mint ring-offset-2 ring-offset-block-ink")}>
           <Avatar name={name} src={me.avatarUrl} size={44} />
         </NavLink>
       </div>
@@ -239,6 +246,7 @@ export function Shell() {
       </div>
       {!hidesNav(pathname) && <BottomNav items={items} active={active} />}
       <StatusBanners />
+      <TourHost />
       <ScrollRestoration />
     </div>
   );

@@ -24,7 +24,17 @@ export function toPublicUser(u: User, includePhone: boolean): PublicUser {
 
 /** Lists don't need the brief body; other departments never see the requester's e-mail. */
 export function summarize(r: RequestItem, includeEmail: boolean): RequestItem {
-  return { ...r, slides: [], briefText: "", caption: "", references: [], notes: "", requesterEmail: includeEmail ? r.requesterEmail : "" };
+  return {
+    ...r,
+    slides: [],
+    briefText: "",
+    caption: "",
+    references: [],
+    notes: "",
+    requesterEmail: includeEmail ? r.requesterEmail : "",
+    // The list needs only whether the matrix still has the row, not the values the sync compares.
+    matrix: r.matrix ? { ...r.matrix, s: {}, a: undefined } : null,
+  };
 }
 
 /** Admins see everything, everyone their own requests, approved PJ their division's too. */
@@ -159,6 +169,7 @@ export async function createRequest(store: Store, me: User, input: RequestInput)
       updatedAt: now,
       version: 1,
       source: "app",
+      matrix: null,
       sourceRef: "",
     };
     return { items: [item], activity: [activity(item, me, "created", { toStatus: "submitted", message: flags.join(" ") })] };
@@ -433,6 +444,7 @@ export async function importRows(store: Store, me: User, rows: ImportRow[]): Pro
         version: 1,
         source: "import",
         sourceRef: row.sourceRef,
+        matrix: null,
       };
       items.push(item);
       acts.push(activity(item, me, "imported", { toStatus: item.status, message: "Diimpor dari Content Matrix." }));

@@ -7,6 +7,7 @@ import { useChangePassword, useUpdateProfile } from "../lib/hooks";
 import { useSignOut } from "../components/SignOut";
 import { useNightTheme } from "../lib/theme";
 import { Avatar, Button, Notice, PasswordField, SelectField, TextField } from "../components/ui";
+import "../components/home.css";
 
 /**
  * Shown once to an account that is missing its name, its division or a password: everyone who
@@ -49,7 +50,13 @@ export default function Onboarding({ boot }: { boot: Bootstrap }) {
   };
 
   return (
-    <div className="min-h-dvh overflow-x-clip">
+    <div className="relative isolate min-h-dvh overflow-x-clip">
+      {/* Home's colour field behind the top, as on the sign-in screen. */}
+      <div aria-hidden className="hero-field inset-x-0 top-0 h-[calc(env(safe-area-inset-top)+420px)]">
+        <span />
+        <span />
+        <span />
+      </div>
       <form
         onSubmit={submit}
         noValidate
@@ -64,15 +71,15 @@ export default function Onboarding({ boot }: { boot: Bootstrap }) {
         </div>
 
         <div className="flex flex-1 flex-col justify-center py-10">
-          <h1 className="title-page animate-rise-in">Lengkapi akun</h1>
-          <p className="mt-2 max-w-[40ch] text-body text-muted animate-fade-in">
+          <h1 className="title-page text-center animate-rise-in">Lengkapi akun</h1>
+          <p className="mx-auto mt-2 max-w-[40ch] text-center text-body text-ink-soft animate-fade-in">
             {isAdmin
               ? "Nama ini muncul di riwayat request dan di daftar tim DCM."
               : "Tulis nama kamu dan pilih divisi. Divisi menentukan request mana yang bisa kamu lihat dan kirim."}
             {askPassword && " Buat juga kata sandi, supaya kamu bisa masuk dengan nama tanpa Google."}
           </p>
 
-          <div className="mt-6 space-y-5 animate-rise-in [animation-delay:80ms]">
+          <div className="mt-6 space-y-5 rounded-card bg-raised p-4 shadow-raised ring-1 ring-line animate-rise-in [animation-delay:80ms] sm:p-5">
             <TextField
               label="Nama"
               autoComplete="name"

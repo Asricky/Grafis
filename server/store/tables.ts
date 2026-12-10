@@ -103,6 +103,7 @@ export const REQUESTS: TableDef<RequestItem> = {
     ["version", "version", "n"],
     ["source", "source", "s"],
     ["sourceRef", "source_ref", "s"],
+    ["matrix", "matrix", "j"],
   ],
 };
 
@@ -165,9 +166,9 @@ export const SETTINGS: TableDef<SettingRow> = {
 
 export const ALL_TABLES = [USERS, REQUESTS, ACTIVITY, DEPARTMENTS, PROGRAMS, SETTINGS, CREDENTIALS] as const;
 export const CORE_TABS = [USERS.name, REQUESTS.name, DEPARTMENTS.name, PROGRAMS.name, SETTINGS.name, CREDENTIALS.name];
-export const SCHEMA_VERSION = "4";
+export const SCHEMA_VERSION = "5";
 
-const JSON_DEFAULT: Record<string, unknown> = { slides: [], references: [], policyFlags: [], meta: {}, value: null };
+const JSON_DEFAULT: Record<string, unknown> = { slides: [], references: [], policyFlags: [], meta: {}, value: null, matrix: null };
 
 function decodeCell(raw: unknown, type: ColType, key: string): unknown {
   const empty = raw === undefined || raw === null || raw === "";

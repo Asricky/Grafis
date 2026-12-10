@@ -8,6 +8,7 @@ import { keys, useConfig } from "../lib/hooks";
 import { rememberSignedIn, useNightTheme } from "../lib/theme";
 import { BrandMark } from "../components/AuthChrome";
 import { AuthMotion } from "../components/AuthMotion";
+import "../components/home.css";
 import { useMediaQuery } from "../lib/media";
 import { Button, cx, Notice, PasswordField, Segmented, SelectField, Spinner, TextField } from "../components/ui";
 
@@ -119,37 +120,59 @@ function DevLogin({ onError }: { onError: (m: string) => void }) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<"requester" | "admin">("requester");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"form" | "demo" | "new" | null>(null);
+  const signIn = async (body: Record<string, string>, which: "form" | "demo" | "new") => {
+    setBusy(which);
+    try {
+      await api("/auth/dev", { body });
+      await enterApp(qc);
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : "Login gagal.");
+      setBusy(null);
+    }
+  };
   return (
-    <form
-      className="space-y-4"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setBusy(true);
-        try {
-          await api("/auth/dev", { body: { email, name, role } });
-          await enterApp(qc);
-        } catch (err) {
-          onError(err instanceof ApiError ? err.message : "Login gagal.");
-          setBusy(false);
-        }
-      }}
-    >
-      <Segmented
-        label="Peran"
-        value={role}
-        onChange={setRole}
-        options={[
-          { value: "requester", label: "PJ" },
-          { value: "admin", label: "Admin DCM" },
-        ]}
-      />
-      <TextField label="E-mail" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@contoh.com" />
-      <TextField label="Nama" optional value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama tampilan" />
-      <Button type="submit" variant="secondary" block loading={busy}>
-        Masuk mode lokal
-      </Button>
-    </form>
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Button variant="secondary" block loading={busy === "demo"} disabled={!!busy} onClick={() => void signIn({ demo: "pj" }, "demo")}>
+            Masuk sebagai PJ contoh
+          </Button>
+          <Button
+            variant="secondary"
+            block
+            loading={busy === "new"}
+            disabled={!!busy}
+            onClick={() => void signIn({ email: `pj.baru.${Date.now().toString(36)}@dcm.test`, role: "requester" }, "new")}
+          >
+            Coba sebagai PJ baru
+          </Button>
+        </div>
+        <p className="text-label text-muted">PJ contoh sudah punya divisi dan enam request. PJ baru mulai dari isi profil, lalu tur aplikasi.</p>
+      </div>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void signIn({ email, name, role }, "form");
+        }}
+      >
+        <Segmented
+          label="Peran"
+          value={role}
+          onChange={setRole}
+          options={[
+            { value: "requester", label: "PJ" },
+            { value: "admin", label: "Admin DCM" },
+          ]}
+        />
+        <TextField label="E-mail" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@contoh.com" />
+        <TextField label="Nama" optional value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama tampilan" />
+        <Button type="submit" variant="secondary" block loading={busy === "form"} disabled={!!busy && busy !== "form"}>
+          Masuk mode lokal
+        </Button>
+      </form>
+    </div>
   );
 }
 
@@ -252,37 +275,53 @@ function AccountForm({ mode, departments, onModeChange }: { mode: Mode; departme
 }
 
 /** The real path of every request. Shown beside the form on wide screens. */
-const STAGES: Array<{ name: string; body: string; icon: ComponentType<{ className?: string }> }> = [
-  { name: "Brief", body: "Kamu isi jenis konten, jadwal, dan isi desain, lalu kirim.", icon: ClipboardList },
-  { name: "Desain", body: "PIC konten mengecek brief, lalu desainer DCM mengerjakan.", icon: Palette },
-  { name: "Review", body: "Kamu cek hasilnya, lalu setujui atau minta revisi.", icon: ScanEye },
-  { name: "Tayang", body: "Tim sosmed mengunggah konten sesuai jadwal.", icon: Send },
+const STAGES: Array<{ name: string; body: string; icon: ComponentType<{ className?: string }>; tint: string }> = [
+  { name: "Brief", body: "Kamu isi jenis konten, jadwal, dan isi desain, lalu kirim.", icon: ClipboardList, tint: "bg-block-mint" },
+  { name: "Desain", body: "PIC konten mengecek brief, lalu desainer DCM mengerjakan.", icon: Palette, tint: "bg-block-sky" },
+  { name: "Review", body: "Kamu cek hasilnya, lalu setujui atau minta revisi.", icon: ScanEye, tint: "bg-block-amber" },
+  { name: "Tayang", body: "Tim sosmed mengunggah konten sesuai jadwal.", icon: Send, tint: "bg-block-mint" },
 ];
 
-/** Wide screens: a blue block with the loop and the four stages it acts out. */
+/** Home's colour field: mint and blue glows that drift behind the top of the screen. */
+function Field({ className }: { className: string }) {
+  return (
+    <div aria-hidden className={cx("hero-field", className)}>
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
+/** Wide screens: a rounded panel on the colour field with the loop and the four stages it acts out. */
 function FlowPanel() {
   return (
-    <aside aria-labelledby="alur-title" className="flex min-h-dvh p-3">
-      <div className="block-blue flex w-full flex-col justify-center rounded-[32px] px-10 py-10 xl:px-14">
-        <div className="mx-auto w-full max-w-[520px]">
-          <h2 id="alur-title" className="title-page">
+    <aside aria-labelledby="alur-title" className="sticky top-3 h-[calc(100dvh-24px)] min-h-[640px]">
+      <div className="relative isolate flex h-full flex-col justify-center overflow-hidden rounded-sheet bg-surface px-10 py-10 ring-1 ring-line xl:px-14">
+        <Field className="inset-0" />
+        <div className="mx-auto flex w-full max-w-[540px] flex-col items-center text-center">
+          <h2 id="alur-title" className="title-page animate-rise-in">
             Alur setiap request
           </h2>
-          <p className="mt-2 text-body">Kamu dan tim DCM melihat status yang sama, dari brief sampai tayang.</p>
-          <AuthMotion className="mt-6 w-full max-w-[min(440px,48dvh)] ring-white/20 animate-rise-in" />
-          <ol className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4">
+          <p className="mt-2 max-w-[44ch] text-body text-ink-soft animate-rise-in [animation-delay:60ms]">Kamu dan tim DCM melihat status yang sama, dari brief sampai tayang.</p>
+          <AuthMotion className="mt-7 w-full max-w-[min(360px,40dvh)] animate-rise-in [animation-delay:120ms]" />
+          <ol className="mt-7 grid w-full grid-cols-2 gap-2.5 text-left">
             {STAGES.map((s, i) => {
               const Icon = s.icon;
               return (
-                <li key={s.name} className="flex gap-3 animate-rise-in" style={{ animationDelay: `${160 + i * 60}ms` }}>
-                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-[12px] bg-white text-on-block" aria-hidden>
-                    <Icon className="size-4" />
+                <li
+                  key={s.name}
+                  className="flex gap-3 rounded-tile bg-raised/70 p-3 ring-1 ring-line backdrop-blur animate-rise-in"
+                  style={{ animationDelay: `${180 + i * 60}ms` }}
+                >
+                  <span className={cx("inline-flex size-10 shrink-0 items-center justify-center rounded-full text-on-block", s.tint)} aria-hidden>
+                    <Icon className="size-[18px]" />
                   </span>
                   <span className="min-w-0">
-                    <span className="block font-display text-[19px] leading-5 font-semibold uppercase">
-                      {i + 1}. {s.name}
+                    <span className="block font-display text-[18px] leading-5 font-semibold uppercase">
+                      <span className="font-mono text-label font-medium text-muted">{i + 1}</span> {s.name}
                     </span>
-                    <span className="mt-0.5 block text-meta">{s.body}</span>
+                    <span className="mt-1 block text-meta leading-[18px] text-ink-soft">{s.body}</span>
                   </span>
                 </li>
               );
@@ -314,26 +353,28 @@ export default function Login() {
   useEffect(() => rememberSignedIn(false), []);
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-      <section className="flex min-h-dvh flex-col px-5 pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+24px)] sm:px-8 lg:pt-8">
+    <div className="relative isolate min-h-dvh overflow-x-clip lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-3 lg:p-3">
+      <section className="relative flex min-h-dvh flex-col px-5 pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+24px)] sm:px-8 lg:min-h-[calc(100dvh-24px)] lg:px-6 lg:pt-5 lg:pb-6">
+        {/* On a phone the colour field sits behind the top, as on every page inside the app. */}
+        <Field className="inset-x-0 top-0 h-[calc(env(safe-area-inset-top)+440px)] lg:hidden" />
         <header className="flex items-center gap-2.5">
           <BrandMark size={44} />
           <span className="min-w-0">
             <span className="block truncate text-sm font-semibold">DCM Workspace</span>
-            <span className="block truncate text-label text-muted">{DEFAULT_ORG.name}</span>
+            <span className="block truncate text-label text-ink-soft">{DEFAULT_ORG.name}</span>
           </span>
         </header>
 
-        <main className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-8">
-          {!wide && <AuthMotion className="mx-auto mb-7 w-[min(220px,30dvh)] animate-rise-in" />}
-          <h1 key={mode} className="title-page text-center animate-rise-in lg:text-left">
+        <main className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center py-8">
+          {!wide && <AuthMotion className="mx-auto mb-6 w-[min(200px,28dvh)] animate-rise-in" />}
+          <h1 key={mode} className="title-page text-center animate-rise-in">
             {copy.title}
           </h1>
-          <p key={`${mode}-lead`} className="mt-2 text-center text-body text-muted animate-fade-in lg:text-left">
+          <p key={`${mode}-lead`} className="mx-auto mt-2 max-w-[40ch] text-center text-body text-ink-soft animate-fade-in">
             {copy.lead}
           </p>
 
-          <div className="mt-6 animate-rise-in [animation-delay:80ms]">
+          <div className="mt-6 rounded-card bg-raised p-4 shadow-raised ring-1 ring-line animate-rise-in [animation-delay:80ms] sm:p-5">
             {config.isPending ? (
               <div className="flex h-[200px] items-center justify-center" role="status">
                 <Spinner />
@@ -341,30 +382,30 @@ export default function Login() {
             ) : (
               <AccountForm mode={mode} onModeChange={setMode} departments={c?.departments ?? []} />
             )}
+
+            {c?.googleClientId && (
+              <div className="mt-5 animate-fade-in [animation-delay:120ms]">
+                <div className="mb-4 flex items-center gap-3 text-meta text-muted" aria-hidden>
+                  <span className="h-px flex-1 bg-line" />
+                  atau
+                  <span className="h-px flex-1 bg-line" />
+                </div>
+                <div className="flex flex-col items-center gap-3">
+                  <GoogleButton clientId={c.googleClientId} text={mode === "daftar" ? "signup_with" : "signin_with"} onError={setGoogleError} />
+                  {mode === "daftar" && <p className="text-center text-meta text-muted">Setelah itu kamu mengisi nama dan memilih divisi.</p>}
+                  {googleError && (
+                    <Notice tone="coral" title={mode === "daftar" ? "Akun belum dibuat" : "Belum bisa masuk"} className="w-full text-left">
+                      {googleError}
+                    </Notice>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
-          {c?.googleClientId && (
-            <div className="mt-6 animate-fade-in [animation-delay:120ms]">
-              <div className="mb-4 flex items-center gap-3 text-meta text-muted" aria-hidden>
-                <span className="h-px flex-1 bg-line" />
-                atau
-                <span className="h-px flex-1 bg-line" />
-              </div>
-              <div className="flex flex-col items-center gap-3">
-                <GoogleButton clientId={c.googleClientId} text={mode === "daftar" ? "signup_with" : "signin_with"} onError={setGoogleError} />
-                {mode === "daftar" && <p className="text-center text-meta text-muted">Setelah itu kamu mengisi nama dan memilih divisi.</p>}
-                {googleError && (
-                  <Notice tone="coral" title={mode === "daftar" ? "Akun belum dibuat" : "Belum bisa masuk"} className="w-full text-left">
-                    {googleError}
-                  </Notice>
-                )}
-              </div>
-            </div>
-          )}
-
           {c?.devLogin && (
-            <details className="group mt-3 rounded-tile ring-1 ring-line">
-              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-tile px-4 text-sm font-semibold text-ink-soft">
+            <details className="group mt-3 rounded-card bg-surface ring-1 ring-line">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-card px-4 text-sm font-semibold text-ink-soft">
                 <FlaskConical className="size-4 text-orbit" aria-hidden />
                 Login lokal untuk pengujian
               </summary>

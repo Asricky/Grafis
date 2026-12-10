@@ -159,15 +159,16 @@ export default function EditRequest() {
           </Notice>
         )}
         <section>
-          <h2 className="mb-4 text-h2 font-bold">Jenis dan format</h2>
+          {/* The form labels its own parts (Jenis request, Format, Layanan), so this heading is for screen readers only. */}
+          <h2 className="sr-only">Jenis dan format</h2>
           <KindSection form={form} set={set} errors={errors} policy={settings.policy} />
         </section>
         <section>
-          <h2 className="mb-4 border-t border-line pt-6 text-h2 font-bold">Detail dan jadwal</h2>
+          <h2 className="title-block mb-3 border-t border-line pt-6">Detail dan jadwal</h2>
           <DetailSection form={form} set={set} errors={errors} policy={settings.policy} issues={issues} isAdmin={isAdmin} departments={departments} programs={programs} />
         </section>
         <section>
-          <h2 className="mb-4 border-t border-line pt-6 text-h2 font-bold">Brief</h2>
+          <h2 className="title-block mb-3 border-t border-line pt-6">Brief</h2>
           <BriefSection form={form} set={set} errors={errors} policy={settings.policy} />
         </section>
         {serverIssues && <PolicyIssues issues={serverIssues} isAdmin={isAdmin} />}

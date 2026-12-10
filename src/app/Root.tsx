@@ -36,19 +36,25 @@ function Splash() {
         <Skeleton className="h-[52px] w-[60px] rounded-[18px]" />
       </div>
       <div className="mx-auto max-w-[1180px] px-4 pt-[calc(env(safe-area-inset-top)+16px)] sm:px-6 lg:pr-8 lg:pl-[132px] lg:pt-8">
-        <div className="mb-5 flex items-center gap-3">
-          <Skeleton className="size-11 rounded-full lg:hidden" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-5 w-32" />
-          </div>
-          <Skeleton className="size-11 rounded-full lg:hidden" />
+        <div className="flex items-center gap-3 pt-1">
+          <Skeleton className="size-11 rounded-full" />
+          <div className="flex-1" />
+          <Skeleton className="size-11 rounded-full" />
+          <Skeleton className="size-11 rounded-full" />
         </div>
-        <Skeleton className="h-12 w-full rounded-full" />
-        <Skeleton className="mt-5 h-[188px] w-full rounded-card" />
-        <Skeleton className="mt-4 h-[68px] w-full rounded-card" />
-        <Skeleton className="mt-7 h-5 w-32" />
-        <Skeleton className="mt-3 h-[124px] w-full rounded-card" />
+        <div className="flex flex-col items-center pt-9 pb-7">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="mt-3 h-9 w-48 lg:h-12 lg:w-64" />
+          <Skeleton className="mt-3 h-6 w-20 rounded-full" />
+        </div>
+        <Skeleton className="mx-auto h-14 w-full max-w-[440px] rounded-full" />
+        <Skeleton className="mt-11 h-[270px] w-full rounded-card" />
+        <Skeleton className="mt-9 h-6 w-36" />
+        <div className="mt-3 flex gap-2.5 overflow-hidden">
+          <Skeleton className="h-12 w-36 shrink-0 rounded-full" />
+          <Skeleton className="h-12 w-32 shrink-0 rounded-full" />
+          <Skeleton className="h-12 w-28 shrink-0 rounded-full" />
+        </div>
       </div>
       <div className="glass-dark fixed inset-x-4 bottom-[max(env(safe-area-inset-bottom),12px)] mx-auto h-[68px] max-w-[420px] rounded-[26px] lg:hidden" />
     </div>

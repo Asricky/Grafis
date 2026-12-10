@@ -26,6 +26,11 @@
   --color-brand-mint: #8deab4;
   --color-brand-blue: #0065ff;
 
+  /* Chart series. The brand mint is too pale for a mark on a white card, so non-content takes a
+     deeper green; both pairs pass the palette checks (contrast, colour-blind separation). */
+  --color-series-content: #0065ff;
+  --color-series-non-content: #1f9d6a;
+
   /* Solid blocks. Each pairs with the ink after it. */
   --color-block-blue: #0065ff;
   --color-block-mint: #8deab4;
@@ -236,6 +241,7 @@
   --color-mist: #141719;
   --color-surface: #202427;
   --color-surface-hover: #2a2f33;
+  --color-series-non-content: #2bb57a;
   --color-raised: #23282c;
   --color-switch: #0065ff;
   --color-knob: #ffffff;
@@ -663,4 +669,20 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * Tour: the PJ onboarding coach marks (src/components/Tour.tsx). The scrim's hole and the
+ * mint ring are tweened in script; the card slides between places on transform only.
+ * ------------------------------------------------------------------------- */
+.tour-scrim {
+  fill: var(--color-scrim);
+}
+.tour-ring {
+  stroke: var(--color-brand-mint);
+}
+.tour-card-moves {
+  transition:
+    transform 320ms var(--ease-out-soft),
+    opacity 200ms var(--ease-out-soft);
 }

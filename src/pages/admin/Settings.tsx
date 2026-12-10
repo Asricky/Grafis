@@ -11,7 +11,7 @@ import { CopyField } from "../../components/CopyField";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/Toast";
 import { useConfirm } from "../../components/Confirm";
-import { Button, Card, cx, inputClass, Notice, Segmented, SectionTitle, Select, TextField, Toggle } from "../../components/ui";
+import { Button, Card, cx, inputClass, Notice, Segmented, SectionTitle, Select, Switch, TextField, Toggle } from "../../components/ui";
 import { AdminOnly } from "./AdminOnly";
 
 const MODES: Array<{ value: RuleMode; label: string }> = [
@@ -225,7 +225,7 @@ function OrgCard() {
           value={org.sheetUrl}
           onChange={(e) => setOrg({ ...org, sheetUrl: e.target.value })}
           error={error.sheetUrl}
-          hint="Hanya terlihat oleh admin."
+          hint="Hanya terlihat oleh admin. Dipakai untuk sinkron di halaman Impor."
         />
       </div>
       <div className="mt-4 flex justify-end">
@@ -277,19 +277,16 @@ function DepartmentsCard() {
           <li key={d.key} className="grid grid-cols-1 gap-2 rounded-tile bg-mist p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] sm:items-center">
             <input aria-label="Nama divisi" value={d.name} onChange={(e) => update(i, { name: e.target.value })} className={inputClass(false, "h-11")} />
             <input aria-label="Nama lain" value={d.aliases} onChange={(e) => update(i, { aliases: e.target.value })} placeholder="Nama lain, pisahkan koma" className={inputClass(false, "h-11")} />
-            <div className="flex items-center justify-end gap-1">
-              <label className="mr-2 flex items-center gap-2 text-meta font-semibold">
-                <input type="checkbox" checked={d.active} onChange={(e) => update(i, { active: e.target.checked })} className="size-4 accent-[var(--color-orbit)]" />
-                Aktif
-              </label>
-              <button type="button" aria-label="Naikkan" disabled={i === 0} onClick={() => move(i, -1)} className="press rounded-full p-2 text-muted hover:bg-surface disabled:opacity-30">
+            <div className="flex items-center justify-end gap-0.5">
+              <Switch checked={d.active} onChange={(v) => update(i, { active: v })} label="Aktif" className="mr-auto pr-2 sm:mr-1" />
+              <button type="button" aria-label="Naikkan" disabled={i === 0} onClick={() => move(i, -1)} className="press grid size-11 place-items-center rounded-full text-muted hover:bg-surface disabled:opacity-30">
                 <ArrowUp className="size-4" />
               </button>
-              <button type="button" aria-label="Turunkan" disabled={i === rows.length - 1} onClick={() => move(i, 1)} className="press rounded-full p-2 text-muted hover:bg-surface disabled:opacity-30">
+              <button type="button" aria-label="Turunkan" disabled={i === rows.length - 1} onClick={() => move(i, 1)} className="press grid size-11 place-items-center rounded-full text-muted hover:bg-surface disabled:opacity-30">
                 <ArrowDown className="size-4" />
               </button>
               {!d.id && (
-                <button type="button" aria-label="Hapus" onClick={() => setRows((r) => r.filter((_, j) => j !== i))} className="press rounded-full p-2 text-muted hover:bg-coral-soft hover:text-coral">
+                <button type="button" aria-label="Hapus" onClick={() => setRows((r) => r.filter((_, j) => j !== i))} className="press grid size-11 place-items-center rounded-full text-muted hover:bg-coral-soft hover:text-coral">
                   <Trash2 className="size-4" />
                 </button>
               )}
@@ -392,12 +389,9 @@ function ProgramsCard() {
                   { value: "event", label: "Tidak rutin" },
                 ]}
               />
-              <div className="flex items-center justify-end gap-1">
-                <label className="mr-1 flex items-center gap-2 text-meta font-semibold">
-                  <input type="checkbox" checked={p.active} onChange={(e) => update(p.key, { active: e.target.checked })} className="size-4 accent-[var(--color-orbit)]" />
-                  Aktif
-                </label>
-                <button type="button" aria-label="Hapus proker" onClick={() => setRows((r) => r.filter((x) => x.key !== p.key))} className="press rounded-full p-2 text-muted hover:bg-coral-soft hover:text-coral">
+              <div className="flex items-center justify-end gap-0.5">
+                <Switch checked={p.active} onChange={(v) => update(p.key, { active: v })} label="Aktif" className="mr-auto pr-2 sm:mr-1" />
+                <button type="button" aria-label="Hapus proker" onClick={() => setRows((r) => r.filter((x) => x.key !== p.key))} className="press grid size-11 place-items-center rounded-full text-muted hover:bg-coral-soft hover:text-coral">
                   <Trash2 className="size-4" />
                 </button>
               </div>

@@ -12,8 +12,9 @@ import { CopyField } from "../../components/CopyField";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/Toast";
 import { useConfirm } from "../../components/Confirm";
-import { Button, Card, Checkbox, Chips, cx, EmptyState, Notice, Pill, SectionTitle, Spinner, StatusPill, TextField } from "../../components/ui";
+import { Button, Card, Checkbox, CheckInput, Chips, cx, EmptyState, Notice, Pill, SectionTitle, Spinner, StatusPill, TextField } from "../../components/ui";
 import { AdminOnly } from "./AdminOnly";
+import { MatrixSyncCard } from "./MatrixSync";
 
 type View = "new" | "issues" | "existing" | "all";
 
@@ -197,6 +198,9 @@ function ImportPage() {
 
       {!result ? (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="lg:col-span-2">
+            <MatrixSyncCard />
+          </div>
           <Card className="p-5">
             <SectionTitle title="Upload file .xlsx" />
             <p className="text-sm text-muted">Di Google Sheets: File, Download, Microsoft Excel (.xlsx). File dibaca di browser ini dan tidak diunggah ke server.</p>
@@ -220,7 +224,7 @@ function ImportPage() {
             <SectionTitle title="Ambil dari Google Sheets" />
             {serviceAccountEmail ? (
               <>
-                <p className="text-sm text-muted">Bagikan spreadsheet ke e-mail ini sebagai Viewer, lalu tempel link-nya.</p>
+                <p className="text-sm text-muted">Bagikan spreadsheet ke e-mail ini, lalu tempel link-nya. Untuk sinkron, jadikan Editor.</p>
                 <CopyField value={serviceAccountEmail} copied="E-mail service account disalin" className="mt-3" />
               </>
             ) : (
@@ -303,7 +307,7 @@ function ImportPage() {
                 const on = selected.has(c.sourceRef);
                 return (
                   <label key={`${c.sheet}-${c.rowNumber}-${c.sourceRef}`} className={cx("flex cursor-pointer items-start gap-3 p-4 transition-colors duration-200 hover:bg-surface-hover", !on && "opacity-60")}>
-                    <input type="checkbox" checked={on} onChange={(e) => toggle(c.sourceRef, e.target.checked)} className="mt-1 size-5 shrink-0 accent-[var(--color-orbit)]" />
+                    <CheckInput checked={on} onChange={(e) => toggle(c.sourceRef, e.target.checked)} className="mt-1" />
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold">{c.title}</span>
