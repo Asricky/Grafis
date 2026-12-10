@@ -19,13 +19,15 @@ export function useConfig() {
   return useQuery({ queryKey: keys.config, queryFn: () => api<AppConfig>("/config"), staleTime: Infinity, retry: 1 });
 }
 
-export function useBootstrap(enabled = true) {
+/** @param pollMs Asks again on this interval while the tab is visible (the approval wait screen). */
+export function useBootstrap(enabled = true, pollMs?: number) {
   return useQuery({
     queryKey: keys.bootstrap,
     queryFn: () => api<Bootstrap>("/bootstrap"),
     staleTime: 60_000,
     retry: (count, err) => (err as { status?: number }).status !== 401 && count < 2,
     enabled,
+    refetchInterval: pollMs ?? false,
   });
 }
 
@@ -168,6 +170,18 @@ export function useUpdateUser() {
   return useMutation({
     mutationFn: ({ id, ...patch }: { id: string; version: number } & Partial<User>) =>
       api<{ item: User }>(`/users/${id}`, { method: "PATCH", body: patch }).then((r) => r.item),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.users });
+      void qc.invalidateQueries({ queryKey: keys.bootstrap });
+    },
+  });
+}
+
+/** Admin: removes an account for good. */
+export function useDeleteUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, version }: { id: string; version: number }) => api<{ ok: true }>(`/users/${id}`, { method: "DELETE", body: { version } }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.users });
       void qc.invalidateQueries({ queryKey: keys.bootstrap });

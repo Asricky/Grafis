@@ -122,6 +122,14 @@ export interface Viewer {
   role: Role;
 }
 
+/**
+ * A PJ who signed up and is still waiting for an admin. They get a waiting screen instead of the
+ * app, and the API refuses them the request, calendar and activity routes until they are approved.
+ */
+export function awaitingApproval(user: { role: Role; status: "active" | "pending" | "blocked" }): boolean {
+  return user.role !== "admin" && user.status === "pending";
+}
+
 export function isOwner(req: Pick<RequestItem, "requesterId">, viewer: Viewer): boolean {
   return !!req.requesterId && req.requesterId === viewer.id;
 }

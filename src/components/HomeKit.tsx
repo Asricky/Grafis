@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { ArrowUpRight, Building2, CalendarDays, ChevronRight, Clock3, UserRound, X } from "lucide-react";
-import { FORMAT_BY_CODE, formatLabel } from "../../shared/constants";
+import { formatLabel } from "../../shared/constants";
 import type { RequestItem } from "../../shared/types";
 import { due, fmtDayMonth, fmtRange } from "../lib/format";
 import { morph, morphName } from "../lib/morph";
@@ -364,15 +364,6 @@ export function ChipRows({ items, label }: { items: ChipItem[]; label: string })
 }
 
 /** A format chip: its icon, tinted mint for content and sky for everything else. */
-export function formatChip(code: string): ChipItem {
-  return {
-    to: `/requests/new?format=${code}`,
-    label: formatLabel(code),
-    icon: <FormatIcon format={code} className="size-[18px]" />,
-    tint: FORMAT_BY_CODE[code]?.kind === "non_content" ? "sky" : "mint",
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Schedule
 

@@ -11,7 +11,7 @@ import { RequestCard, RequestCardSkeleton, RequestRow } from "../components/Requ
 import { Sheet } from "../components/Sheet";
 import { TopBar } from "../components/TopBar";
 import { Dropdown, type DropdownOption } from "../components/Dropdown";
-import { Button, ButtonLink, Card, Chips, cx, EmptyState, IconButton, Notice, Segmented, Toggle } from "../components/ui";
+import { Button, ButtonLink, Card, Chips, cx, EmptyState, IconButton, Segmented, Toggle } from "../components/ui";
 
 type Sort = "new" | "old" | "date" | "date_desc";
 
@@ -246,11 +246,6 @@ export default function Requests() {
       </div>
 
       <div className="mt-5">
-        {scope === "department" && me.status === "pending" && (
-          <Notice tone="amber" title="Menunggu persetujuan admin DCM" className="mb-5">
-            Request divisi {me.department} muncul di sini setelah admin DCM menyetujui akunmu. Sementara itu, yang tampil hanya request milikmu.
-          </Notice>
-        )}
         {query.isPending ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2" aria-busy aria-label="Memuat request">
             {Array.from({ length: 4 }, (_, i) => (

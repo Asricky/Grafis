@@ -7,7 +7,7 @@ export interface User {
   email: string;
   name: string;
   role: Role;
-  /** `pending`: signed up but not approved yet. Sees only their own requests until an admin approves. */
+  /** `pending`: signed up but not approved yet. Sees a waiting screen until an admin approves. */
   status: "active" | "pending" | "blocked";
   department: string;
   phone: string;

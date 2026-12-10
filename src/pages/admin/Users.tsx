@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
-import { Ban, Copy, KeyRound, Search, UserCheck, UserPlus, Users as UsersIcon } from "lucide-react";
+import { Ban, Copy, KeyRound, Search, Trash2, UserCheck, UserPlus, Users as UsersIcon } from "lucide-react";
 import { ROLE_LABEL, TEAM_ROLE_LABEL, type Role, type TeamRole } from "../../../shared/constants";
 import { fieldErrors, inviteSchema } from "../../../shared/schemas";
 import type { User } from "../../../shared/types";
 import { useSession } from "../../app/session";
 import { ApiError } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
-import { useInviteUser, useResetPassword, useUpdateUser, useUsers } from "../../lib/hooks";
+import { useDeleteUser, useInviteUser, useResetPassword, useUpdateUser, useUsers } from "../../lib/hooks";
 import { useConfirm } from "../../components/Confirm";
 import { PageHeader } from "../../components/PageHeader";
 import { Sheet } from "../../components/Sheet";
@@ -96,6 +96,7 @@ function PasswordReset({ user }: { user: ListedUser }) {
 function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) {
   const { me, departments } = useSession();
   const update = useUpdateUser();
+  const remove = useDeleteUser();
   const toast = useToast();
   const confirm = useConfirm();
   const [name, setName] = useState(user.name);
@@ -164,11 +165,33 @@ function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) 
     }
   };
 
+  const destroy = async () => {
+    const ok = await confirm({
+      title: "Hapus akun ini?",
+      body: (
+        <>
+          <span className="font-semibold text-ink">{user.name || user.email}</span> keluar dari semua perangkat dan hilang dari daftar pengguna. Request yang pernah dibuatnya tetap tersimpan. Akun yang sudah dihapus tidak bisa dikembalikan.
+        </>
+      ),
+      confirmLabel: "Ya, hapus akun",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setError("");
+    try {
+      await remove.mutateAsync({ id: user.id, version: user.version });
+      toast("Akun dihapus");
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Belum bisa dihapus.");
+    }
+  };
+
   return (
     <form onSubmit={save} className="space-y-5">
       {user.status === "pending" && (
         <Notice tone="amber" title="Akun baru, menunggu persetujuan">
-          <p>Sampai disetujui, akun ini hanya melihat request miliknya sendiri. Setujui kalau kamu kenal orangnya dan divisinya benar.</p>
+          <p>Sampai disetujui, akun ini hanya melihat layar tunggu. Setujui kalau kamu kenal orangnya dan divisinya benar.</p>
           <Button type="button" className="mt-3" icon={<UserCheck className="size-4" />} loading={update.isPending} onClick={() => void approve()}>
             Setujui akun
           </Button>
@@ -200,6 +223,17 @@ function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) 
       <TextField label="Nomor WhatsApp" type="tel" inputMode="tel" optional value={phone} onChange={(e) => setPhone(e.target.value)} />
       <PasswordReset user={user} />
       {!self && <Toggle checked={blocked} onChange={setBlocked} label="Blokir akun" hint="Akun yang diblokir tidak bisa masuk atau mengirim request." />}
+      {!self && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Hapus akun</p>
+            <p className="text-meta text-muted">Request yang pernah dibuat tetap tersimpan.</p>
+          </div>
+          <Button type="button" variant="secondary" icon={<Trash2 className="size-4" />} loading={remove.isPending} onClick={() => void destroy()}>
+            Hapus akun
+          </Button>
+        </div>
+      )}
       {error && <Notice tone="coral">{error}</Notice>}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button variant="ghost" onClick={onDone}>
@@ -313,7 +347,7 @@ function UsersPage() {
         }
       />
       <Notice tone="cobalt" className="mb-5">
-        PJ mendaftar sendiri dengan nama dan kata sandi atau dengan Google. Akun baru hanya melihat request miliknya sampai kamu menyetujuinya di sini. Untuk anggota tim, ubah perannya ke Admin DCM lalu atur tugasnya sebagai PIC, desainer, atau sosmed.
+        PJ mendaftar sendiri dengan nama dan kata sandi atau dengan Google. Akun baru hanya melihat layar tunggu sampai kamu menyetujuinya di sini. Untuk anggota tim, ubah perannya ke Admin DCM lalu atur tugasnya sebagai PIC, desainer, atau sosmed.
       </Notice>
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
         <label className="flex h-12 w-full min-w-0 shrink-0 items-center gap-3 rounded-full bg-surface px-4 ring-1 ring-line transition-shadow duration-200 focus-within:ring-2 focus-within:ring-orbit sm:flex-1">

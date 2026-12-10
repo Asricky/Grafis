@@ -174,6 +174,9 @@ export const userUpdateSchema = z.object({
   picDepartments: z.array(text(60)).max(20).optional(),
 });
 
+/** Deleting an account names the version the admin saw, so a change made meanwhile is not lost unseen. */
+export const userDeleteSchema = z.object({ version: z.number().int().min(0) });
+
 export const inviteSchema = z.object({
   email: z.string().trim().toLowerCase().email("E-mail tidak valid.").max(120),
   name: text(80).min(2, "Tulis nama."),

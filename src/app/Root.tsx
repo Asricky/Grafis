@@ -9,6 +9,8 @@ import { BrandMark } from "../components/AuthChrome";
 import { Button, ButtonLink, EmptyState, Skeleton, Spinner } from "../components/ui";
 import Login from "../pages/Login";
 import Onboarding from "../pages/Onboarding";
+import AwaitingApproval from "../pages/AwaitingApproval";
+import { awaitingApproval } from "../../shared/workflow";
 import { SessionContext } from "./session";
 import { Shell } from "./Shell";
 
@@ -117,7 +119,7 @@ function LoadFailed({ message, retry }: { message: string; retry: () => void }) 
   );
 }
 
-/** Decides between login, profile setup and the app, keeping the URL so deep links survive sign-in. */
+/** Decides between login, profile setup, the approval wait and the app, keeping the URL so deep links survive sign-in. */
 export function Root() {
   const boot = useBootstrap();
   if (boot.isPending) return <Splash />;
@@ -129,6 +131,7 @@ export function Root() {
     return <LoadFailed message={e.message} retry={() => void boot.refetch()} />;
   }
   if (boot.data.needsProfile || boot.data.needsPassword) return <Onboarding boot={boot.data} />;
+  if (awaitingApproval(boot.data.me)) return <AwaitingApproval boot={boot.data} />;
   return <SignedIn boot={boot.data} />;
 }
 

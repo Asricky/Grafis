@@ -105,21 +105,30 @@ describe("new accounts wait for approval", () => {
     expect(res.data.me.role).toBe("requester");
   });
 
-  it("keeps the division's requests, the calendar and the WhatsApp group from a pending account", async () => {
+  it("shuts a pending account out of requests, the calendar and activity", async () => {
     await admin.call("PUT", "/settings", { org: { name: "Uji", cabinet: "X", waGroupUrl: "https://chat.whatsapp.com/AbCdEf", sheetUrl: DOC } });
-    expect((await stranger.call("GET", `/requests/${risdikRequest}`)).status).toBe(404);
-    expect((await stranger.call("GET", "/requests?scope=department")).data.items).toEqual([]);
-    const cal = await stranger.call("GET", `/calendar?from=${todayWIB()}&to=${addDays(todayWIB(), 60)}`);
-    expect(cal.data.items.find((i: Json) => i.id === risdikRequest)).toBeUndefined();
-    const boot = await stranger.call("GET", "/bootstrap");
-    expect(boot.data.settings.org.waGroupUrl).toBe("");
-    expect(boot.data.settings.org.sheetUrl).toBe("");
+    const tries: Array<[string, string, unknown?]> = [
+      ["GET", "/requests?scope=mine"],
+      ["GET", "/requests?scope=department"],
+      ["GET", `/requests/${risdikRequest}`],
+      ["POST", "/requests", brief({ title: "Request orang baru" })],
+      ["POST", `/requests/${risdikRequest}/comments`, { message: "Halo" }],
+      ["GET", `/calendar?from=${todayWIB()}&to=${addDays(todayWIB(), 60)}`],
+      ["GET", "/activity"],
+    ];
+    for (const [method, path, payload] of tries) {
+      const res = await stranger.call(method, path, payload);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(res.data.code).toBe("pending_approval");
+    }
   });
 
-  it("still lets a pending account send and follow its own request", async () => {
-    const res = await stranger.call("POST", "/requests", brief({ title: "Request orang baru" }));
-    expect(res.status).toBe(201);
-    expect((await stranger.call("GET", `/requests/${res.data.item.id}`)).status).toBe(200);
+  it("still serves a pending account its session, without the WhatsApp group", async () => {
+    const boot = await stranger.call("GET", "/bootstrap");
+    expect(boot.status).toBe(200);
+    expect(boot.data.me.status).toBe("pending");
+    expect(boot.data.settings.org.waGroupUrl).toBe("");
+    expect(boot.data.settings.org.sheetUrl).toBe("");
   });
 
   it("counts pending accounts for admins, and approval opens the division", async () => {
@@ -129,6 +138,7 @@ describe("new accounts wait for approval", () => {
     expect((await admin.call("PATCH", `/users/${me.id}`, { version: me.version, status: "active" })).status).toBe(200);
     expect((await stranger.call("GET", `/requests/${risdikRequest}`)).status).toBe(200);
     expect((await stranger.call("GET", "/bootstrap")).data.settings.org.waGroupUrl).toContain("whatsapp");
+    expect((await stranger.call("POST", "/requests", brief({ title: "Request orang baru" }))).status).toBe(201);
   });
 });
 
@@ -206,6 +216,42 @@ describe("sessions end when they should", () => {
     const forged = new Client();
     forged.cookie = `dcm_session=${Buffer.from(JSON.stringify({ ...data, uid: "someone-else" })).toString("base64url")}.${sig}`;
     expect((await forged.call("GET", "/bootstrap")).status).toBe(401);
+  });
+});
+
+describe("admins delete accounts", () => {
+  const find = async (name: string) => (await admin.call("GET", "/users")).data.items.find((u: Json) => u.name === name);
+
+  it("ends the account's sessions and password, frees its name and keeps its requests", async () => {
+    const pj = new Client();
+    await pj.signup("Dihapus Uji", "Ekraf", "sandi-hapus-123");
+    let me = await find("Dihapus Uji");
+    expect((await admin.call("PATCH", `/users/${me.id}`, { version: me.version, status: "active" })).status).toBe(200);
+    const made = await pj.call("POST", "/requests", brief({ department: "Ekraf", title: "Request sebelum dihapus" }));
+    expect(made.status).toBe(201);
+
+    me = await find("Dihapus Uji");
+    expect((await admin.call("DELETE", `/users/${me.id}`, { version: me.version })).status).toBe(200);
+    expect(await find("Dihapus Uji")).toBeUndefined();
+    expect((await pj.call("GET", "/bootstrap")).status).toBe(401);
+    expect((await new Client().call("POST", "/auth/password", { name: "Dihapus Uji", password: "sandi-hapus-123" })).status).toBe(401);
+
+    const kept = await admin.call("GET", `/requests/${made.data.item.id}`);
+    expect(kept.status).toBe(200);
+    expect(kept.data.item.requesterName).toBe("Dihapus Uji");
+    expect((await new Client().signup("Dihapus Uji", "Ekraf")).status).toBe(201);
+  });
+
+  it("refuses a stale version, the admin's own account, a PJ and a missing account", async () => {
+    const pj = new Client();
+    await pj.signup("Hampir Dihapus Uji", "Ekraf");
+    const target = await find("Hampir Dihapus Uji");
+    expect((await admin.call("DELETE", `/users/${target.id}`, { version: target.version + 1 })).data.code).toBe("conflict");
+    expect((await risdik.call("DELETE", `/users/${target.id}`, { version: target.version })).status).toBe(403);
+    const self = await find("Admin Keamanan");
+    expect((await admin.call("DELETE", `/users/${self.id}`, { version: self.version })).status).toBe(400);
+    expect((await admin.call("DELETE", "/users/tidak-ada", { version: 1 })).status).toBe(404);
+    expect(await find("Hampir Dihapus Uji")).toBeDefined();
   });
 });
 

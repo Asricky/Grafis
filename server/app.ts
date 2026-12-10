@@ -19,12 +19,13 @@ import {
   requestPatchSchema,
   signInSchema,
   signUpSchema,
+  userDeleteSchema,
   userUpdateSchema,
 } from "../shared/schemas";
 import { normalizePhone, spreadsheetIdFrom } from "../shared/links";
 import { isImportTab } from "../shared/importer";
 import type { ActivityFeedItem, AppConfig, AppSettings, Bootstrap, CalendarItem, Department, Program, User } from "../shared/types";
-import { availableActions, canEdit, isOwner } from "../shared/workflow";
+import { availableActions, awaitingApproval, canEdit, isOwner } from "../shared/workflow";
 import { adminEmails, devLoginEnabled, isLocalhost, sheetsConfigured, type Env } from "./env";
 import { ensureDemoPj } from "./devSeed";
 import { verifyGoogleIdToken } from "./google/idToken";
@@ -210,6 +211,12 @@ const admin = async (c: C, next: () => Promise<void>) => {
   await next();
 };
 
+/** A PJ still waiting for approval may only finish their profile, set a password and sign out. */
+const approved = async (c: C, next: () => Promise<void>) => {
+  if (awaitingApproval(c.get("me"))) throw new HttpError(403, "Akun kamu masih menunggu persetujuan admin DCM.", { code: "pending_approval" });
+  await next();
+};
+
 function needsProfile(u: User): boolean {
   if (!u.name.trim()) return true;
   if (u.role === "admin") return false;
@@ -276,7 +283,7 @@ app.get("/health", async (c) => {
 });
 
 /**
- * @param opts.approved New accounts start `pending` (own requests only) unless this is set: admins
+ * @param opts.approved New accounts start `pending` (a waiting screen, see `approved`) unless this is set: admins
  * from ADMIN_EMAILS, and the local test login.
  */
 async function loginUser(c: C, identity: { email: string; name: string; picture: string }, opts: { role?: User["role"]; approved?: boolean } = {}) {
@@ -445,10 +452,10 @@ app.post("/auth/logout", async (c) => {
 app.use("/bootstrap", auth);
 app.use("/me", auth);
 app.use("/me/*", auth);
-app.use("/requests", auth);
-app.use("/requests/*", auth);
-app.use("/calendar", auth);
-app.use("/activity", auth);
+app.use("/requests", auth, approved);
+app.use("/requests/*", auth, approved);
+app.use("/calendar", auth, approved);
+app.use("/activity", auth, approved);
 app.use("/users", auth, admin);
 app.use("/users/*", auth, admin);
 app.use("/settings", auth, admin);
@@ -552,7 +559,6 @@ app.get("/requests", async (c) => {
   if (scope === "mine") items = items.filter((r) => isOwner(r, me));
   else if (scope === "department") {
     if (!me.department) return c.json({ items: [] });
-    // A pending account gets only its own requests back.
     items = items.filter((r) => r.department === me.department && canView(r, me));
   } else if (me.role !== "admin") throw new HttpError(403, "Khusus admin DCM.");
   items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -714,6 +720,26 @@ app.patch("/users/:id", async (c) => {
     };
   });
   return c.json({ item: saved });
+});
+
+/**
+ * Admin: removes an account for good. Its requests and activity stay, under the name they were saved
+ * with. A Google account that signs in again starts over as a new account waiting for approval.
+ */
+app.delete("/users/:id", async (c) => {
+  const me = c.get("me");
+  const { version } = await body(c, userDeleteSchema);
+  await c.get("store").deleteUser(c.req.param("id"), version, (cur, { snapshot }) => {
+    if (cur.id === me.id) throw new HttpError(400, "Kamu tidak bisa menghapus akunmu sendiri.");
+    if (adminEmails(c.env).includes(cur.email)) {
+      throw new HttpError(400, "E-mail ini terdaftar di ADMIN_EMAILS. Hapus dulu dari pengaturan Cloudflare.");
+    }
+    if (cur.role === "admin" && cur.status === "active") {
+      const others = snapshot.users.filter((u) => u.item.role === "admin" && u.item.status === "active" && u.item.id !== cur.id);
+      if (!others.length) throw new HttpError(400, "Minimal harus ada satu admin aktif.");
+    }
+  });
+  return c.json({ ok: true });
 });
 
 /** Admin: a new one-time password for someone who forgot theirs. Shown once, never stored in plain text. */

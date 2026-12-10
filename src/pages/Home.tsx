@@ -13,7 +13,6 @@ import { TopBar } from "../components/TopBar";
 import { DivisionTable, FormatBars, MonthlyChart } from "../components/Dashboard";
 import {
   ChipRows,
-  formatChip,
   HeroPill,
   HomeHero,
   MorphPanel,
@@ -27,7 +26,38 @@ import {
   type ChipItem,
   type PillTone,
 } from "../components/HomeKit";
-import { Button, buttonClass, ButtonLink, cx, IconLink, Notice, SectionLink, SectionTitle, Skeleton, Tabs } from "../components/ui";
+import { Button, buttonClass, ButtonLink, cx, IconButton, Notice, SectionLink, SectionTitle, Skeleton, Tabs } from "../components/ui";
+import { Dropdown, type DropdownOption } from "../components/Dropdown";
+import { FormatIcon } from "../components/RequestBits";
+import { SearchDialog } from "../components/SearchDialog";
+
+/** Every format, the content ones first and the rest after a divider. */
+const FORMAT_OPTIONS: DropdownOption[] = FORMATS.map((f, i) => ({
+  value: f.code,
+  label: f.label,
+  icon: <FormatIcon format={f.code} className="size-[18px]" />,
+  separated: f.kind === "non_content" && FORMATS[i - 1]?.kind === "content",
+}));
+
+/** "Mau bikin apa?" as one button: picking a format opens the request form with it filled in. */
+function FormatPicker({ labelledBy }: { labelledBy: string }) {
+  const navigate = useNavigate();
+  return (
+    <Dropdown
+      value=""
+      onChange={(code) => navigate(`/requests/new?format=${code}`, { viewTransition: true })}
+      options={FORMAT_OPTIONS}
+      placeholder="Pilih format desain"
+      labelledBy={labelledBy}
+      icon={
+        <span className="inline-flex size-10 items-center justify-center rounded-full bg-block-mint text-on-block">
+          <Plus className="size-5" />
+        </span>
+      }
+      triggerClassName="press h-14 w-full rounded-full bg-surface pr-5 pl-2 text-body font-semibold text-ink ring-1 ring-line transition-colors duration-200 hover:bg-surface-hover"
+    />
+  );
+}
 
 /** The white search pill from the reference's header. */
 function SearchPill({ placeholder, className }: { placeholder: string; className?: string }) {
@@ -58,14 +88,16 @@ function SearchPill({ placeholder, className }: { placeholder: string; className
   );
 }
 
-/** Header actions: the search pill on a laptop, a round search button on a phone. */
+/** Header actions: the search pill on a laptop, a round button on a phone that opens the search popup. */
 function HeaderSearch({ placeholder }: { placeholder: string }) {
+  const [open, setOpen] = useState(false);
   return (
     <>
       <SearchPill placeholder={placeholder} className="hidden w-[min(380px,40vw)] lg:block" />
-      <IconLink to="/requests" label="Cari request" className="lg:hidden">
+      <IconButton label="Cari" aria-haspopup="dialog" className="lg:hidden" onClick={() => setOpen(true)}>
         <Search className="size-5" />
-      </IconLink>
+      </IconButton>
+      <SearchDialog open={open} onClose={() => setOpen(false)} />
     </>
   );
 }
@@ -199,7 +231,7 @@ function PjHome() {
 
           <section aria-labelledby="home-make">
             <SectionTitle id="home-make" title="Mau bikin apa?" />
-            <ChipRows label="Buat request per format" items={FORMATS.map((f) => formatChip(f.code))} />
+            <FormatPicker labelledBy="home-make" />
           </section>
         </div>
 

@@ -320,6 +320,27 @@ export class Store {
     return this.mutate(USERS, id, expectedVersion, fn);
   }
 
+  /**
+   * Removes an account: its row and its password row are blanked in place, so no other row moves
+   * under a writer that holds its row number. Requests and activity keep the names they were saved with.
+   */
+  async deleteUser(id: string, expectedVersion: number, check: (current: User, ctx: { snapshot: Snapshot }) => void): Promise<void> {
+    await withLock(`${USERS.name}:${id}`, async () => {
+      const snap = await this.snapshot(true);
+      const located = snap.users.find((u) => u.item.id === id);
+      if (!located) throw new HttpError(404, "Akun ini sudah tidak ada.");
+      if (located.item.version !== expectedVersion) {
+        throw new HttpError(409, "Data ini baru saja diubah orang lain. Muat ulang lalu coba lagi.", { code: "conflict" });
+      }
+      check(located.item, { snapshot: snap });
+      const blank = (tab: string, width: number): Row => Array.from({ length: Math.max(width, (snap.headers[tab] ?? []).length) }, () => "");
+      const ops: WriteOp[] = [{ type: "update", tab: USERS.name, rowNumber: located.rowNumber, row: blank(USERS.name, headerOf(USERS).length) }];
+      const credential = snap.credentials.find((c) => c.item.id === id);
+      if (credential) ops.push({ type: "update", tab: CREDENTIALS.name, rowNumber: credential.rowNumber, row: blank(CREDENTIALS.name, headerOf(CREDENTIALS).length) });
+      await this.commit(ops);
+    });
+  }
+
   /** Request codes: DCM-YYMM-NNN, numbered per month of submission. */
   static nextCode(existing: string[], dateIso: string): string {
     const d = dateIso.slice(0, 10);
