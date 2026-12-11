@@ -171,5 +171,6 @@ export const DEFAULT_ORG = {
   cabinet: "Eskalasi",
   waGroupUrl: "",
   sheetUrl: "",
+  briefTemplateUrl: "",
 };
 export type OrgSettings = typeof DEFAULT_ORG;

@@ -83,6 +83,13 @@ export function describeLink(url: string): LinkInfo {
 }
 
 /** Spreadsheet id from a Google Sheets URL or a bare id. */
+/** Where a template opens for someone to fill in: Google's "make a copy" page for a Docs, Sheets
+ *  or Slides file, so nobody types into the template itself; any other link as it is. */
+export function templateCopyUrl(url: string): string {
+  const m = url.trim().match(/^https:\/\/docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([\w-]{20,})/);
+  return m ? `https://docs.google.com/${m[1]}/d/${m[2]}/copy` : url.trim();
+}
+
 export function spreadsheetIdFrom(input: string): string | null {
   const trimmed = input.trim();
   const m = trimmed.match(/\/spreadsheets\/d\/([\w-]{20,})/);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeLink, isHttpsUrl, normalizePhone, spreadsheetIdFrom, whatsappLink } from "../shared/links";
+import { describeLink, isHttpsUrl, normalizePhone, spreadsheetIdFrom, templateCopyUrl, whatsappLink } from "../shared/links";
 
 describe("links", () => {
   it("accepts only plain https URLs", () => {
@@ -23,6 +23,18 @@ describe("links", () => {
     expect(spreadsheetIdFrom(`https://docs.google.com/spreadsheets/d/${id}/edit#gid=0`)).toBe(id);
     expect(spreadsheetIdFrom(id)).toBe(id);
     expect(spreadsheetIdFrom("https://example.com")).toBeNull();
+  });
+});
+
+describe("template links", () => {
+  it("opens a Google file as a copy and leaves other links alone", () => {
+    expect(templateCopyUrl("https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUv/edit?usp=sharing")).toBe(
+      "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUv/copy",
+    );
+    expect(templateCopyUrl(" https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUv/edit#slide=id.p ")).toBe(
+      "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUv/copy",
+    );
+    expect(templateCopyUrl("https://www.canva.com/design/x/view")).toBe("https://www.canva.com/design/x/view");
   });
 });
 

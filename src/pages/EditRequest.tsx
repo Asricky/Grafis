@@ -169,7 +169,7 @@ export default function EditRequest() {
         </section>
         <section>
           <h2 className="title-block mb-3 border-t border-line pt-6">Brief</h2>
-          <BriefSection form={form} set={set} errors={errors} policy={settings.policy} />
+          <BriefSection form={form} set={set} errors={errors} policy={settings.policy} templateUrl={settings.org.briefTemplateUrl} />
         </section>
         {serverIssues && <PolicyIssues issues={serverIssues} isAdmin={isAdmin} />}
         {warnings.length > 0 && blockers.length === 0 && (

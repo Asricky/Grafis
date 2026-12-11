@@ -219,6 +219,15 @@ function OrgCard() {
           hint="Muncul untuk PJ setelah mengirim request."
         />
         <TextField
+          label="Link template brief"
+          optional
+          type="url"
+          value={org.briefTemplateUrl}
+          onChange={(e) => setOrg({ ...org, briefTemplateUrl: e.target.value })}
+          error={error.briefTemplateUrl}
+          hint="Muncul di langkah Brief saat PJ membuat request. Link Google Docs dibuka sebagai salinan milik PJ, jadi template-nya tidak ikut terisi."
+        />
+        <TextField
           label="Link Content Matrix"
           optional
           type="url"

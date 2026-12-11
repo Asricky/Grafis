@@ -2,15 +2,16 @@
 // the edit page shows them stacked.
 
 import { useId } from "react";
-import { Check, CircleAlert, Link2, Plus, Trash2, TriangleAlert, Upload, Wand2 } from "lucide-react";
+import { Check, CircleAlert, Copy, Link2, Plus, Trash2, TriangleAlert, Upload, Wand2 } from "lucide-react";
 import { FORMATS, FORMAT_BY_CODE, KIND_LABEL, UNIT_LABEL, type Kind, type Service } from "../../shared/constants";
 import { addDays, todayWIB } from "../../shared/dates";
+import { templateCopyUrl } from "../../shared/links";
 import { checkSubmission, earliestPublishDate, type Policy, type PolicyIssue } from "../../shared/policy";
 import { briefRules, fieldErrors, requestFields, type RequestInput } from "../../shared/schemas";
 import type { Department, Program, RequestItem, Slide, User } from "../../shared/types";
 import { fmtDate, fmtDateLong } from "../lib/format";
 import { FormatIcon } from "./RequestBits";
-import { Button, Card, Chips, cx, FieldShell, inputClass, Notice, TextAreaField, TextField, Toggle } from "./ui";
+import { Button, buttonClass, Card, Chips, cx, FieldShell, inputClass, Notice, TextAreaField, TextField, Toggle } from "./ui";
 
 export type FormState = Omit<RequestInput, "acknowledge">;
 export type Errors = Record<string, string>;
@@ -502,8 +503,22 @@ function ReferenceEditor({ form, set, errors }: { form: FormState; set: SetForm;
   );
 }
 
-export function BriefSection({ form, set, errors, policy }: { form: FormState; set: SetForm; errors: Errors; policy: Policy }) {
+export function BriefSection({
+  form,
+  set,
+  errors,
+  policy,
+  templateUrl = "",
+}: {
+  form: FormState;
+  set: SetForm;
+  errors: Errors;
+  policy: Policy;
+  /** The brief template DCM set in Pengaturan, if any. */
+  templateUrl?: string;
+}) {
   const uploadOnly = form.service === "upload_only";
+  const template = !uploadOnly && templateUrl ? templateCopyUrl(templateUrl) : "";
   return (
     <div className="space-y-5">
       <Card className="space-y-4 p-4 sm:p-5">
@@ -518,10 +533,18 @@ export function BriefSection({ form, set, errors, policy }: { form: FormState; s
           hint={
             uploadOnly
               ? "Folder Drive atau file desain final. Pastikan aksesnya terbuka untuk tim DCM."
-              : "Sudah punya brief di Google Docs? Tempel link-nya. Kalau belum, tulis brief di bawah."
+              : template
+                ? "Sudah punya brief di Google Docs? Tempel link-nya. Kalau belum, salin template DCM, isi, lalu tempel link salinannya. Bisa juga tulis brief di bawah."
+                : "Sudah punya brief di Google Docs? Tempel link-nya. Kalau belum, tulis brief di bawah."
           }
           error={errors.briefUrl}
         />
+        {template && (
+          <a href={template} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "md")}>
+            <Copy className="size-4" aria-hidden />
+            Salin template brief
+          </a>
+        )}
       </Card>
 
       {!uploadOnly && (

@@ -191,6 +191,7 @@ export const orgSchema = z.object({
   cabinet: text(60),
   waGroupUrl: optionalUrl,
   sheetUrl: optionalUrl,
+  briefTemplateUrl: optionalUrl,
 });
 
 export const departmentListSchema = z

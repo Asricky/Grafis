@@ -298,7 +298,7 @@ export default function NewRequest() {
               programs={programs}
             />
           )}
-          {step === 2 && <BriefSection form={form} set={set} errors={errors} policy={settings.policy} />}
+          {step === 2 && <BriefSection form={form} set={set} errors={errors} policy={settings.policy} templateUrl={settings.org.briefTemplateUrl} />}
           {step === 3 && (
             <div className="space-y-5">
               <Card className="px-5 py-2">
