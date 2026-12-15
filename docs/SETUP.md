@@ -179,7 +179,15 @@ Run these commands in PowerShell from the project folder.
    npx wrangler pages secret list --project-name dcmworkspace
    ```
 
-7. Deploy:
+7. Create the R2 bucket for slide photos, once. R2 must be turned on for the Cloudflare account (**R2 Object Storage** in the dashboard). The free tier covers 10 GB:
+
+   ```powershell
+   npx wrangler r2 bucket create dcmworkspace-photos
+   ```
+
+   `wrangler.toml` binds it as `PHOTOS`. Without the bucket, photo uploads answer 503 and everything else keeps working.
+
+8. Deploy:
 
    ```powershell
    npm run deploy
@@ -187,7 +195,7 @@ Run these commands in PowerShell from the project folder.
 
    The script builds the app and uploads `dist` together with the API in `functions/`. It always deploys to the production branch `main`, whatever Git branch you have checked out, so the production secrets apply.
 
-8. Open <https://dcmworkspace.pages.dev/api/health>. A reply of `{"ok":true,"store":"sheets"}` means the app reached the spreadsheet, and the six tabs now exist in it.
+9. Open <https://dcmworkspace.pages.dev/api/health>. A reply of `{"ok":true,"store":"sheets"}` means the app reached the spreadsheet, and the six tabs now exist in it.
 
 Never set `DEV_LOGIN` in Cloudflare. Secret changes apply to the next deployment, so run `npm run deploy` after you change one.
 

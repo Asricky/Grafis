@@ -7,6 +7,7 @@ import {
   Check,
   ClipboardList,
   Copy,
+  Download,
   Ellipsis,
   Link2,
   MessageCircle,
@@ -23,6 +24,7 @@ import {
 import { formatLabel, SERVICE_LABEL, STATUS_INFO, TEAM_ROLE_LABEL } from "../../shared/constants";
 import { todayWIB } from "../../shared/dates";
 import { whatsappLink } from "../../shared/links";
+import { photoUrl } from "../../shared/photos";
 import { isEscalated, isOverdue } from "../../shared/policy";
 import type { Activity, RequestItem } from "../../shared/types";
 import { ACTION_SPEC, isOwner, type Action } from "../../shared/workflow";
@@ -35,7 +37,7 @@ import { useComment, useRequest, useUsers } from "../lib/hooks";
 import { ActionSheet, ManageSheet } from "../components/ActionSheet";
 import { FloatingBar } from "../components/FloatingBar";
 import { PageHeader } from "../components/PageHeader";
-import { DatePoster, LinkCard } from "../components/RequestBits";
+import { DatePoster, LinkCard, PhotoThumb } from "../components/RequestBits";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/Toast";
 import { ProductionTrack } from "../components/Track";
@@ -549,6 +551,25 @@ export default function RequestDetail() {
                           </p>
                           {s.copy && <p className="mt-1.5 text-sm whitespace-pre-wrap">{s.copy}</p>}
                           {s.notes && <p className="mt-2 text-meta whitespace-pre-wrap text-ink-soft">Visual: {s.notes}</p>}
+                          {s.photos?.length ? (
+                            <ul aria-label={`Foto bagian ${i + 1}`} className="mt-3 grid grid-cols-3 gap-2 sm:max-w-sm">
+                              {s.photos.map((p) => (
+                                <li key={p.id} className="relative aspect-square overflow-hidden rounded-tile bg-surface ring-1 ring-line">
+                                  <a href={photoUrl(p.id)} target="_blank" rel="noopener noreferrer" aria-label={`Buka foto ${p.name}`} className="block size-full">
+                                    <PhotoThumb photo={p} />
+                                  </a>
+                                  <a
+                                    href={photoUrl(p.id, { download: true })}
+                                    download={p.name}
+                                    aria-label={`Unduh foto ${p.name}`}
+                                    className="press absolute right-1.5 bottom-1.5 inline-flex size-8 items-center justify-center rounded-full bg-raised text-ink ring-1 ring-line after:absolute after:-inset-1.5 after:content-[''] hover:text-orbit-deep"
+                                  >
+                                    <Download className="size-4" aria-hidden />
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
                           {s.ref && (
                             <a
                               href={s.ref}

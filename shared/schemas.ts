@@ -5,6 +5,7 @@ import { ACTIONS } from "./workflow";
 import { FORMAT_BY_CODE, STATUSES, type TeamRole } from "./constants";
 import { isDate } from "./dates";
 import { isHttpsUrl, normalizePhone } from "./links";
+import { PHOTO_ID, PHOTO_MAX_BYTES, PHOTO_TYPES, PHOTOS_PER_SLIDE } from "./photos";
 
 const text = (max: number) => z.string().trim().max(max, `Maksimal ${max} karakter.`);
 
@@ -32,10 +33,24 @@ const time = z
   .trim()
   .refine((v) => v === "" || /^([01]\d|2[0-3]):[0-5]\d$/.test(v), { error: "Format jam HH:MM." });
 
+/** All parts of a request's design brief are saved in one Sheets cell, which the store refuses past
+ *  45,000 characters (tables.ts, cellTooLong). Visual notes have no cap of their own: the parts
+ *  share that room, and the form says so before the server has to. */
+export const SLIDES_MAX_CHARS = 44_000;
+
+export const photoSchema = z.object({
+  id: z.string().regex(PHOTO_ID, "Foto tidak valid."),
+  name: text(120),
+  size: z.number().int().min(1).max(PHOTO_MAX_BYTES),
+  type: z.enum(PHOTO_TYPES),
+  preview: z.boolean(),
+});
+
 export const slideSchema = z.object({
   copy: text(1500),
-  notes: text(600),
+  notes: z.string().trim(),
   ref: optionalUrl,
+  photos: z.array(photoSchema).max(PHOTOS_PER_SLIDE, `Maksimal ${PHOTOS_PER_SLIDE} foto per slide.`).default([]),
 });
 
 export const linkRefSchema = z.object({
@@ -89,7 +104,12 @@ export const requestFields = z.object({
   slidesCount: z.number().int().min(1).max(50).nullable(),
   briefUrl: optionalUrl,
   briefText: text(4000),
-  slides: z.array(slideSchema).max(30, "Maksimal 30 bagian."),
+  slides: z
+    .array(slideSchema)
+    .max(30, "Maksimal 30 bagian.")
+    .refine((s) => JSON.stringify(s).length <= SLIDES_MAX_CHARS, {
+      error: "Isi desain terlalu panjang untuk disimpan. Persingkat catatan visual, atau pindahkan brief ke Google Docs lalu tempel link-nya di Link brief.",
+    }),
   caption: text(2200),
   assetsUrl: optionalUrl,
   references: z.array(linkRefSchema).max(12, "Maksimal 12 referensi."),

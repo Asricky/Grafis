@@ -87,8 +87,8 @@ function departmentName(snapshot: Snapshot, name: string): string {
 
 function cleanSlides(slides: RequestItem["slides"]) {
   return slides
-    .map((s) => ({ copy: s.copy.trim(), notes: s.notes.trim(), ref: s.ref.trim() }))
-    .filter((s) => s.copy || s.notes || s.ref);
+    .map((s) => ({ copy: s.copy.trim(), notes: s.notes.trim(), ref: s.ref.trim(), ...(s.photos?.length ? { photos: s.photos } : {}) }))
+    .filter((s) => s.copy || s.notes || s.ref || s.photos?.length);
 }
 
 function slidesCountFor(format: string, slides: RequestItem["slides"], given: number | null): number | null {

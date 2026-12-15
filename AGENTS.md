@@ -21,7 +21,7 @@ Read [README.md](README.md) for what the app does and [docs/SETUP.md](docs/SETUP
 
 - The local login (`DEV_LOGIN=1`) works on localhost only. Don't widen `isLocalhost` or `devLoginEnabled` in `server/env.ts`.
 - Production without Sheets credentials must keep failing with 503 `store_missing`. Never let it fall back to memory or KV.
-- Every request that changes data stays JSON and same-origin. The guard in `server/app.ts` checks `Origin` (or `Sec-Fetch-Site`) and the content type; don't add routes that skip it.
+- Every request that changes data stays JSON and same-origin. The guard in `server/app.ts` checks `Origin` (or `Sec-Fetch-Site`) and the content type; don't add routes that skip it. The one body that isn't JSON is `POST /photos`: raw bytes as `application/octet-stream`, still Origin-checked, with the image type read from the bytes (`sniffImage`), never from the name or the header.
 - The server decides permissions. `shared/workflow.ts` defines who may run which action, and the API enforces it. Hiding a button in the UI changes nothing on its own.
 - Accounts: PJ sign up with a name, a division and a password (`/auth/signup`), or with Google, after which Onboarding asks for the name, the division and a password. Every account keeps a password: `/bootstrap` returns `needsPassword` and Root holds the app on Onboarding until one is set. Names are the sign-in id, compared with `nameKey` in `server/password.ts`, and stay unique: sign-up, a profile rename and an admin rename all check them. Password hashes live only in the `credentials` tab (PBKDF2-SHA256, 100k iterations, the Workers limit) and never travel with `User` objects. Admins come in with Google (`ADMIN_EMAILS`) or are promoted in Pengguna, where they can also set a temporary password.
 - New accounts (sign-up and Google) start `pending`. Until an admin approves them in Pengguna, Root shows `AwaitingApproval` instead of the app, and the `approved` guard in `server/app.ts` refuses them every request, calendar and activity route with 403 `pending_approval`. They can still finish Onboarding, set a password and sign out. `awaitingApproval` in `shared/workflow.ts` is the one test for this; use it on both sides. Accounts an admin adds, and anyone made admin, are `active`.
@@ -29,13 +29,14 @@ Read [README.md](README.md) for what the app does and [docs/SETUP.md](docs/SETUP
 - A PJ picks a division once. After that `PATCH /me` refuses a change and only an admin moves them, because the division decides whose requests they read.
 - Sessions are signed cookies carrying the account's `sessionEpoch`. Logout, a password change, an admin reset and a block raise it, which ends every cookie issued before. Never issue a cookie without the current epoch (`startSession`).
 - Limits live in `server/limits.ts` (per isolate plus the Cache API, per data centre): sign-in per name, per address and per both; sign-up per address, counting every attempt; Google sign-in per address; writes per account. A path that needs fresh data on a request reads `snapshot("recent")`, never `snapshot(true)`, so a caller can't force one Sheets read per request. `snapshot(true)` is for writes under a lock.
-- API bodies are capped (256 KB, 4 MB for `/import/*`) and must be `application/json` by media type. Routes that read a body without a schema use `jsonObject()`.
+- API bodies are capped (256 KB, 4 MB for `/import/*`, 16 MB for `/photos`) and must be `application/json` by media type, except a photo upload. Routes that read a body without a schema use `jsonObject()`.
 - `/bootstrap` sends settings through `visibleSettings()`: the Content Matrix link is for admins only. Error messages from Google name no account and no sheet, since the public `/health` can return them.
 
 ## Architecture
 
 - `shared/` runs in both the browser and the Worker, so it uses no DOM and no Node APIs.
 - All storage goes through `Store` in `server/store/store.ts`. Row updates go through `mutate`, which re-reads the row and checks its `version`.
+- Slide photos are the exception: files go to the R2 bucket bound as `PHOTOS` (`server/photos.ts`), and a slide keeps only their ids and names. An upload is visible to its uploader only until a request uses it; then `canSeePhoto` follows `canView` for that request. A save may add only the saver's own uploads (`checkNewPhotos`); an admin may add any.
 - The service account gets 60 Sheets requests a minute. Read through `snapshot()`, and never send one Sheets request per row or per user in a loop.
 - The Worker gets little CPU per request on Cloudflare's free plan. Heavy parsing (XLSX files, the Sheets import) runs in the browser.
 - To add a column or a tab, add it to `server/store/tables.ts` and bump `SCHEMA_VERSION`. Running isolates cache the schema check for an hour, so without the bump they skip the new header and drop its values.

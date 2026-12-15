@@ -23,6 +23,7 @@ import {
   userUpdateSchema,
 } from "../shared/schemas";
 import { normalizePhone, spreadsheetIdFrom } from "../shared/links";
+import { PHOTO_ID, PHOTO_MAX_BYTES, PREVIEW_MAX_BYTES, sniffImage } from "../shared/photos";
 import { isImportTab } from "../shared/importer";
 import type { ActivityFeedItem, AppConfig, AppSettings, Bootstrap, CalendarItem, Department, Program, User } from "../shared/types";
 import { availableActions, awaitingApproval, canEdit, isOwner } from "../shared/workflow";
@@ -34,6 +35,7 @@ import { SheetsApi } from "./google/sheetsApi";
 import { addComment, canView, createRequest, importRows, patchRequest, runAction, summarize, toPublicUser } from "./services/requests";
 import { SYNC_KEY, autoSync, readSyncState, syncNow, type SyncSettings } from "./services/matrixSync";
 import { limiter } from "./limits";
+import { canSeePhoto, checkNewPhotos, cleanPhotoName, photoKey, previewKey } from "./photos";
 import { hashPassword, nameKey, temporaryPassword, verifyPassword } from "./password";
 import { COOKIE, clearCookieHeader, cookieHeader, createSession, needsRefresh, readSession, sessionSecret } from "./session";
 import { getStore } from "./store";
@@ -65,7 +67,7 @@ function allowedOrigins(c: C): Set<string> {
 // Headers for every API response, errors included.
 app.use("*", async (c, next) => {
   await next();
-  c.res.headers.set("cache-control", "no-store");
+  if (!c.res.headers.has("cache-control")) c.res.headers.set("cache-control", "no-store");
   c.res.headers.set("x-content-type-options", "nosniff");
   c.res.headers.set("x-frame-options", "DENY");
   c.res.headers.set("referrer-policy", "no-referrer");
@@ -79,6 +81,8 @@ const tooLarge = (): Response => {
 /** Forms stay far below 256 KB; only an admin's import sends more. Refused before parsing, so a huge body costs no CPU. */
 const formBody = bodyLimit({ maxSize: 256 * 1024, onError: tooLarge });
 const importBody = bodyLimit({ maxSize: 4 * 1024 * 1024, onError: tooLarge });
+/** A slide photo: the original plus the browser's small copy, sent as raw bytes. */
+const photoBody = bodyLimit({ maxSize: PHOTO_MAX_BYTES + PREVIEW_MAX_BYTES + 1024, onError: tooLarge });
 
 app.use("*", async (c, next) => {
   if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
@@ -91,6 +95,12 @@ app.use("*", async (c, next) => {
   // The media type itself, not a substring: "text/plain;x=application/json" is a simple request a
   // no-cors fetch from any site may send.
   const type = (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+  // A photo upload is the one body that isn't JSON. application/octet-stream is not a type a
+  // no-cors request may send either, and the route reads the bytes itself.
+  if (c.req.method === "POST" && c.req.path === "/api/photos") {
+    if (type !== "application/octet-stream") throw new HttpError(415, "Kirim foto sebagai file.");
+    return photoBody(c, next);
+  }
   if (type !== "application/json") throw new HttpError(415, "Kirim data sebagai JSON.");
   return (c.req.path.startsWith("/api/import/") ? importBody : formBody)(c, next);
 });
@@ -202,7 +212,8 @@ const auth = async (c: C, next: () => Promise<void>) => {
   const me = await currentUser(c);
   if (!me) throw new HttpError(401, "Silakan masuk dulu.", { code: "unauthenticated" });
   // Every change is a Google Sheets write, and the sheet takes 60 a minute for everyone together.
-  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+  // Photo uploads go to R2 instead and have their own limit.
+  if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method) && !c.req.path.startsWith("/api/photos")) {
     await guard(c, `write|${me.id}`, me.role === "admin" ? 300 : 60, 10 * MINUTE, "Terlalu banyak perubahan dalam waktu singkat. Tunggu beberapa menit, lalu coba lagi.");
   }
   c.set("me", me);
@@ -459,6 +470,8 @@ app.use("/requests", auth, approved);
 app.use("/requests/*", auth, approved);
 app.use("/calendar", auth, approved);
 app.use("/activity", auth, approved);
+app.use("/photos", auth, approved);
+app.use("/photos/*", auth, approved);
 app.use("/users", auth, admin);
 app.use("/users/*", auth, admin);
 app.use("/settings", auth, admin);
@@ -573,6 +586,7 @@ app.post("/requests", async (c) => {
   const me = c.get("me");
   if (needsProfile(me)) throw new HttpError(400, "Lengkapi profil dulu.", { code: "needs_profile" });
   const input = await body(c, requestInputSchema);
+  await checkNewPhotos(c.env.PHOTOS, me, input.slides);
   const item = await createRequest(c.get("store"), me, input);
   kickSync(c, 0);
   return c.json({ item }, 201);
@@ -597,9 +611,63 @@ app.get("/requests/:id", async (c) => {
 
 app.patch("/requests/:id", async (c) => {
   const input = await body(c, requestPatchSchema);
+  if (input.slides) {
+    const before = (await c.get("store").snapshot()).requests.find((r) => r.item.id === c.req.param("id"))?.item ?? null;
+    await checkNewPhotos(c.env.PHOTOS, c.get("me"), input.slides, before);
+  }
   const item = await patchRequest(c.get("store"), c.get("me"), c.req.param("id"), input);
   kickSync(c, 0);
   return c.json({ item });
+});
+
+// ---------------------------------------------------------------------------
+// Slide photos (R2)
+
+app.post("/photos", async (c) => {
+  const me = c.get("me");
+  const bucket = c.env.PHOTOS;
+  if (!bucket) throw new HttpError(503, "Upload foto belum disiapkan di server.");
+  await guard(c, `photo|${me.id}`, me.role === "admin" ? 300 : 60, 10 * MINUTE, "Terlalu banyak foto dalam waktu singkat. Tunggu beberapa menit, lalu coba lagi.");
+  // The body is the small copy (x-preview-size bytes, maybe none) followed by the original.
+  const previewSize = Number(c.req.header("x-preview-size") ?? "0");
+  if (!Number.isInteger(previewSize) || previewSize < 0 || previewSize > PREVIEW_MAX_BYTES) throw new HttpError(400, "Pratinjau foto tidak valid.");
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  const original = bytes.subarray(previewSize);
+  if (!original.length) throw new HttpError(400, "File fotonya kosong.");
+  if (original.length > PHOTO_MAX_BYTES) throw new HttpError(413, "Foto maksimal 15 MB.");
+  const type = sniffImage(original);
+  if (!type) throw new HttpError(415, "File ini bukan foto. Pakai JPG, PNG, WebP, atau HEIC.");
+  const preview = previewSize ? bytes.subarray(0, previewSize) : null;
+  const previewType = preview ? sniffImage(preview) : null;
+  if (preview && previewType !== "image/jpeg" && previewType !== "image/webp") throw new HttpError(400, "Pratinjau foto tidak valid.");
+  const id = newId();
+  const name = cleanPhotoName(c.req.header("x-photo-name"));
+  const customMetadata = { owner: me.id, name };
+  await bucket.put(photoKey(id), original, { httpMetadata: { contentType: type }, customMetadata });
+  if (preview && previewType) await bucket.put(previewKey(id), preview, { httpMetadata: { contentType: previewType }, customMetadata });
+  return c.json({ photo: { id, name, size: original.length, type, preview: !!preview } }, 201);
+});
+
+app.get("/photos/:id", async (c) => {
+  const me = c.get("me");
+  const bucket = c.env.PHOTOS;
+  const id = c.req.param("id");
+  const missing = new HttpError(404, "Foto tidak ditemukan.");
+  if (!bucket || !PHOTO_ID.test(id)) throw missing;
+  const head = await bucket.head(photoKey(id));
+  if (!head || !canSeePhoto(id, head.customMetadata?.owner, me, await c.get("store").snapshot())) throw missing;
+  const obj = (c.req.query("v") === "preview" ? await bucket.get(previewKey(id)) : null) ?? (await bucket.get(photoKey(id)));
+  if (!obj) throw missing;
+  const name = head.customMetadata?.name || "foto";
+  const headers = new Headers({
+    "content-type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+    "content-length": String(obj.size),
+    // A photo never changes under its id. Private: it is only for people who may see it.
+    "cache-control": "private, max-age=31536000, immutable",
+    "content-disposition": `${c.req.query("download") ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(name)}`,
+    "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+  });
+  return new Response(obj.body, { headers });
 });
 
 app.post("/requests/:id/actions", async (c) => {

@@ -1,4 +1,4 @@
-/** Bindings available to the Pages Functions. Every value except DEV_DB is a secret set with
+/** Bindings available to the Pages Functions. Every value except DEV_DB and PHOTOS is a secret set with
  *  `wrangler pages secret put` (production) or `.dev.vars` (local). */
 export interface Env {
   /** OAuth 2.0 Web client id used by "Sign in with Google". */
@@ -17,6 +17,8 @@ export interface Env {
   APP_ORIGINS?: string;
   /** Local development storage (`wrangler pages dev --kv DEV_DB`). Never bound in production. */
   DEV_DB?: KVNamespace;
+  /** R2 bucket for the photos PJ attach to slides (wrangler.toml). Uploads answer 503 without it. */
+  PHOTOS?: R2Bucket;
 }
 
 export function adminEmails(env: Env): string[] {

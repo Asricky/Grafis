@@ -5,3 +5,10 @@
 name = "dcmworkspace"
 pages_build_output_dir = "./dist"
 compatibility_date = "2026-12-01"
+
+# Photos PJ attach to slides (server/photos.ts). Create the bucket once with
+#   npx wrangler r2 bucket create dcmworkspace-photos
+# Local development keeps its own copy under .wrangler/state.
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "dcmworkspace-photos"

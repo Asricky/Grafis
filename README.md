@@ -21,6 +21,7 @@ Beranda tim DCM di laptop: request aktif per tahap, pintasan, dan jadwal tayang 
 ### Kalau kamu PJ divisi
 
 - **Buat request dalam 4 langkah:** pilih format dari "Mau bikin apa?" di Beranda, isi detail dan tanggal tayang, tulis brief, lalu kirim.
+- **Foto per slide:** upload sampai 3 foto di tiap slide, maksimal 15 MB per foto. Desainer DCM bisa membuka atau mengunduh file aslinya dari halaman request.
 - **Pantau status:** lihat request kamu dan request divisimu, dari brief sampai tayang.
 - **Setujui atau minta revisi:** cek hasil desain langsung dari HP.
 - **Kalender tayang:** lihat jadwal semua divisi biar nggak bentrok.

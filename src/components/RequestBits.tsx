@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { FORMAT_BY_CODE, formatLabel } from "../../shared/constants";
 import { describeLink, type LinkKind } from "../../shared/links";
+import { photoUrl, type SlidePhoto } from "../../shared/photos";
 import { todayWIB } from "../../shared/dates";
 import { isEscalated, isOverdue, type Policy } from "../../shared/policy";
 import type { RequestItem } from "../../shared/types";
@@ -38,6 +39,18 @@ import { MiniTrack } from "./Track";
 import { Avatar, cx, Pill, Skeleton, StatusPill } from "./ui";
 
 type IconType = ComponentType<{ className?: string; strokeWidth?: number }>;
+
+/** A slide photo in a square tile: its small copy, or the file name where there is none (HEIC). */
+export function PhotoThumb({ photo }: { photo: SlidePhoto }) {
+  return photo.preview ? (
+    <img src={photoUrl(photo.id, { preview: true })} alt={photo.name} loading="lazy" decoding="async" className="size-full object-cover" />
+  ) : (
+    <span className="flex size-full flex-col items-center justify-center gap-1 p-2 text-center">
+      <Image className="size-5 text-muted" aria-hidden />
+      <span className="line-clamp-2 text-label break-all text-muted">{photo.name}</span>
+    </span>
+  );
+}
 
 const FORMAT_ICON: Record<string, IconType> = {
   ig_feed: LayoutGrid,

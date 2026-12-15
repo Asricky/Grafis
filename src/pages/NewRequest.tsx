@@ -44,7 +44,7 @@ function hasContent(f: FormState): boolean {
   const filled = (v: string | undefined) => Boolean(v?.trim());
   return (
     [f.title, f.program, f.publishDate, f.scheduleNote, f.briefUrl, f.briefText, f.caption, f.assetsUrl, f.notes].some(filled) ||
-    (f.slides ?? []).some((x) => filled(x.copy) || filled(x.notes) || filled(x.ref)) ||
+    (f.slides ?? []).some((x) => filled(x.copy) || filled(x.notes) || filled(x.ref) || (x.photos?.length ?? 0) > 0) ||
     (f.references ?? []).some((r) => filled(r.url))
   );
 }

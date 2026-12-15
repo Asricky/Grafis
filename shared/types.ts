@@ -1,5 +1,6 @@
 import type { Kind, OrgSettings, Role, Service, Status, TeamRole } from "./constants";
 import type { MatrixLink } from "./matrix";
+import type { SlidePhoto } from "./photos";
 import type { Policy } from "./policy";
 
 export interface User {
@@ -38,6 +39,8 @@ export interface Slide {
   copy: string;
   notes: string;
   ref: string;
+  /** Photos the PJ uploaded for this part. Missing on slides saved before uploads existed. */
+  photos?: SlidePhoto[];
 }
 
 export interface LinkRef {

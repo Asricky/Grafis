@@ -1,23 +1,27 @@
 // Sections of the request form. The wizard (new request) shows them one step at a time;
 // the edit page shows them stacked.
 
-import { useId } from "react";
-import { Check, CircleAlert, Copy, Link2, Plus, Trash2, TriangleAlert, Upload, Wand2 } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { Check, CircleAlert, Copy, ImagePlus, Link2, LoaderCircle, Plus, Trash2, TriangleAlert, Upload, Wand2, X } from "lucide-react";
 import { FORMATS, FORMAT_BY_CODE, KIND_LABEL, UNIT_LABEL, type Kind, type Service } from "../../shared/constants";
 import { addDays, todayWIB } from "../../shared/dates";
 import { templateCopyUrl } from "../../shared/links";
+import { PHOTOS_PER_SLIDE, type SlidePhoto } from "../../shared/photos";
 import { checkSubmission, earliestPublishDate, type Policy, type PolicyIssue } from "../../shared/policy";
 import { briefRules, fieldErrors, requestFields, type RequestInput } from "../../shared/schemas";
 import type { Department, Program, RequestItem, Slide, User } from "../../shared/types";
+import { ApiError } from "../lib/api";
 import { fmtDate, fmtDateLong } from "../lib/format";
-import { FormatIcon } from "./RequestBits";
+import { uploadPhoto } from "../lib/photos";
+import { FormatIcon, PhotoThumb } from "./RequestBits";
 import { Button, buttonClass, Card, Chips, cx, FieldShell, inputClass, Notice, TextAreaField, TextField, Toggle } from "./ui";
 
 export type FormState = Omit<RequestInput, "acknowledge">;
 export type Errors = Record<string, string>;
 export type SetForm = (patch: Partial<FormState>) => void;
 
-const emptySlide = (): Slide => ({ copy: "", notes: "", ref: "" });
+type FormSlide = FormState["slides"][number];
+const emptySlide = (): FormSlide => ({ copy: "", notes: "", ref: "", photos: [] });
 
 export function emptyForm(me: User, format?: string): FormState {
   const f = format ? FORMAT_BY_CODE[format] : undefined;
@@ -58,7 +62,7 @@ export function formFromRequest(r: RequestItem): FormState {
     slidesCount: r.slidesCount,
     briefUrl: r.briefUrl,
     briefText: r.briefText,
-    slides: r.slides.length ? r.slides : r.service === "upload_only" ? [] : [emptySlide()],
+    slides: r.slides.length ? r.slides.map((s) => ({ ...s, photos: s.photos ?? [] })) : r.service === "upload_only" ? [] : [emptySlide()],
     caption: r.caption,
     assetsUrl: r.assetsUrl,
     references: r.references,
@@ -89,7 +93,7 @@ export function firstStepWithError(errors: Errors): number {
 
 export function effectiveSlides(form: FormState): number | null {
   if (form.format === "ig_single") return 1;
-  const written = form.slides.filter((s) => s.copy.trim() || s.notes.trim() || s.ref.trim()).length;
+  const written = form.slides.filter((s) => s.copy.trim() || s.notes.trim() || s.ref.trim() || s.photos?.length).length;
   return written || form.slidesCount || null;
 }
 
@@ -398,9 +402,16 @@ function SlideEditor({ form, set, errors, policy }: { form: FormState; set: SetF
   const unit = format ? UNIT_LABEL[format.unit] : "Slide";
   const max = format?.maxUnits ?? 10;
   const slides = form.slides;
-  const update = (i: number, patch: Partial<Slide>) => set({ slides: slides.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const update = (i: number, patch: Partial<FormSlide>) => set({ slides: slides.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
   const remove = (i: number) => set({ slides: slides.filter((_, j) => j !== i) });
   const overCap = form.format === "ig_feed" && slides.length > policy.feedSlideCap;
+  // An upload finishes after the PJ may have typed elsewhere: apply it to the slides as they are then.
+  const latest = useRef(slides);
+  useLayoutEffect(() => {
+    latest.current = slides;
+  });
+  const patchPhotos = (i: number, fn: (photos: SlidePhoto[]) => SlidePhoto[]) =>
+    set({ slides: latest.current.map((s, j) => (j === i ? { ...s, photos: fn(s.photos ?? []) } : s)) });
 
   return (
     <div className="space-y-3">
@@ -444,9 +455,20 @@ function SlideEditor({ form, set, errors, policy }: { form: FormState; set: SetF
               error={errors[`slides.${i}.notes`]}
             />
             <TextField label="Link referensi" optional type="url" inputMode="url" value={s.ref} onChange={(e) => update(i, { ref: e.target.value })} placeholder="https://" error={errors[`slides.${i}.ref`]} />
+            <SlidePhotos
+              photos={s.photos ?? []}
+              onAdd={(p) => patchPhotos(i, (list) => [...list, p].slice(0, PHOTOS_PER_SLIDE))}
+              onRemove={(id) => patchPhotos(i, (list) => list.filter((x) => x.id !== id))}
+              error={Object.entries(errors).find(([k]) => k.startsWith(`slides.${i}.photos`))?.[1]}
+            />
           </div>
         </div>
       ))}
+      {errors.slides && (
+        <Notice tone="coral" icon={<CircleAlert className="size-4" />}>
+          {errors.slides}
+        </Notice>
+      )}
       {overCap && (
         <Notice tone={policy.slideMode === "block" ? "coral" : "amber"} icon={<TriangleAlert className="size-4" />}>
           Feed maksimal {policy.feedSlideCap} slide termasuk cover. Gabungkan isi atau pecah jadi dua request.
@@ -457,6 +479,90 @@ function SlideEditor({ form, set, errors, policy }: { form: FormState; set: SetF
           {slides.length ? `Tambah ${unit.toLowerCase()}` : `Tulis isi per ${unit.toLowerCase()}`}
         </Button>
       )}
+    </div>
+  );
+}
+
+/** Up to three photos for one slide, uploaded as soon as they are picked. */
+function SlidePhotos({ photos, onAdd, onRemove, error }: { photos: SlidePhoto[]; onAdd: (p: SlidePhoto) => void; onRemove: (id: string) => void; error?: string }) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(0);
+  const [failed, setFailed] = useState("");
+  const room = PHOTOS_PER_SLIDE - photos.length - uploading;
+
+  const pick = async (files: File[]) => {
+    setFailed("");
+    const take = files.slice(0, Math.max(0, room));
+    if (files.length > take.length) setFailed(`Maksimal ${PHOTOS_PER_SLIDE} foto per slide.`);
+    setUploading((n) => n + take.length);
+    // One at a time, so the photos land in the order they were picked.
+    for (const file of take) {
+      try {
+        onAdd(await uploadPhoto(file));
+      } catch (err) {
+        setFailed(err instanceof ApiError ? err.message : "Foto gagal di-upload. Coba lagi.");
+      } finally {
+        setUploading((n) => n - 1);
+      }
+    }
+  };
+
+  const message = failed || error;
+  return (
+    <div className="space-y-1.5">
+      <p id={`${id}-label`} className="flex items-baseline gap-2 text-sm font-semibold text-ink">
+        Foto
+        <span className="text-label font-medium text-muted">Opsional</span>
+      </p>
+      <ul aria-labelledby={`${id}-label`} className="grid grid-cols-3 gap-2 sm:max-w-sm">
+        {photos.map((p) => (
+          <li key={p.id} className="relative aspect-square overflow-hidden rounded-tile bg-surface ring-1 ring-line">
+            <PhotoThumb photo={p} />
+            <button
+              type="button"
+              onClick={() => onRemove(p.id)}
+              aria-label={`Hapus foto ${p.name}`}
+              className="press absolute top-1.5 right-1.5 inline-flex size-8 items-center justify-center rounded-full bg-raised text-ink ring-1 ring-line after:absolute after:-inset-1.5 after:content-[''] hover:text-coral"
+            >
+              <X className="size-4" aria-hidden />
+            </button>
+          </li>
+        ))}
+        {Array.from({ length: uploading }, (_, k) => (
+          <li key={`uploading-${k}`} className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-tile bg-surface text-label text-muted ring-1 ring-line">
+            <LoaderCircle className="size-5 animate-spin" aria-hidden />
+            Mengupload
+          </li>
+        ))}
+        {room > 0 && (
+          <li>
+            <button
+              type="button"
+              onClick={() => input.current?.click()}
+              className="press flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-tile border border-dashed border-line text-meta font-semibold text-orbit-deep hover:bg-surface-hover"
+            >
+              <ImagePlus className="size-5" aria-hidden />
+              Tambah foto
+            </button>
+          </li>
+        )}
+      </ul>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*,.heic,.heif"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          if (files.length) void pick(files);
+        }}
+      />
+      <p role={message ? "alert" : undefined} className={cx("text-meta", message ? "font-medium text-coral animate-fade-in" : "text-muted")}>
+        {message || `Sampai ${PHOTOS_PER_SLIDE} foto, maksimal 15 MB per foto. Desainer menerima file aslinya.`}
+      </p>
     </div>
   );
 }
