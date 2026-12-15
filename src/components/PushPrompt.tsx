@@ -14,9 +14,19 @@ import { Button, Card, SectionTitle, Switch } from "./ui";
 function whatYouGet(me: User): string[] {
   if (me.status === "pending") return ["Akunmu disetujui admin DCM."];
   if (me.role === "admin") {
-    return ["Request baru dari divisi yang kamu pegang.", "Kamu ditugaskan ke sebuah request.", "PJ minta revisi atau menulis komentar."];
+    return [
+      "Request baru dari divisi yang kamu pegang.",
+      "Kamu ditugaskan ke sebuah request.",
+      "PJ minta revisi atau menulis komentar.",
+      "Pengingat pagi: konten yang tayang besok dan desain yang belum dikirim.",
+    ];
   }
-  return ["Brief kamu diterima, dikembalikan, atau ditolak.", "Hasil desain siap kamu cek.", "Komentar baru dari tim DCM."];
+  return [
+    "Brief kamu diterima, dikembalikan, atau ditolak.",
+    "Hasil desain siap kamu cek, atau jadwal tayangnya berubah.",
+    "Komentar baru dari tim DCM.",
+    "Pengingat pagi kalau ada yang menunggu kamu.",
+  ];
 }
 
 const askedKey = (id: string) => `dcm:push-asked:${id}`;

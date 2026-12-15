@@ -2,7 +2,7 @@
 // recipients follow the request's people, and the device routes guard what they store.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { app } from "../server/app";
-import { commentMessages, picsFor, requestMessages } from "../server/push/notify";
+import { commentMessages, picsFor, reminderMessages, requestMessages } from "../server/push/notify";
 import { b64urlToBytes, bytesToB64url, concat, encryptPayload, hkdf, isPushEndpoint, sendPush, vapidAuthorization, type VapidKeys } from "../server/push/webpush";
 import type { RequestItem, User } from "../shared/types";
 
@@ -225,6 +225,16 @@ describe("who hears about what", () => {
     expect(requestMessages(null, req(), picEkraf, users)).toEqual([]);
   });
 
+  it("tells everyone working on it when the schedule moves", () => {
+    const working = req({ status: "in_progress", designerId: designer.id, socialId: social.id, picId: picEkraf.id });
+    const moved = requestMessages(working, { ...working, publishDate: "2027-01-05", publishTime: "19:00" }, picEkraf, users);
+    expect(moved).toMatchObject([
+      { title: "Jadwal tayang diubah", userIds: [pj.id, designer.id, social.id], body: "Poster Lomba Bisnis sekarang tayang 5 Jan 2027, jam 19:00." },
+    ]);
+    const done = { ...working, status: "done" as const };
+    expect(requestMessages(done, { ...done, publishDate: "2027-01-05" }, picEkraf, users)).toEqual([]);
+  });
+
   it("sends comments to the people on the request", () => {
     expect(commentMessages(req(), pj, "Logo pakai versi putih ya", users)).toMatchObject([
       { title: "Raya berkomentar", userIds: [picEkraf.id], body: 'Poster Lomba Bisnis: "Logo pakai versi putih ya"', url: "/requests/r1?tab=riwayat" },
@@ -288,5 +298,55 @@ describe("device routes", async () => {
     expect((await call("POST", "/push/test", { endpoint: device.endpoint })).status).toBe(410);
     expect((await call("POST", "/push/test", { endpoint: device.endpoint })).status).toBe(404);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("daily reminders", () => {
+  const today = "2026-12-15";
+  const at = (date: string) => `${date}T03:00:00.000Z`;
+
+  it("gathers what is due or waiting, one message per person", () => {
+    const requests = [
+      req({ id: "a", title: "Story Hari Ibu", status: "ready", publishDate: "2026-12-16", socialId: social.id, picId: picEkraf.id }),
+      req({ id: "b", title: "Poster Lomba Bisnis", status: "in_progress", publishDate: "2026-12-17", designerId: designer.id, picId: picEkraf.id }),
+      req({ id: "c", title: "Open Recruitment", status: "in_review", statusAt: at("2026-12-12"), designerId: designer.id }),
+      req({ id: "d", title: "Rekap Bulanan", status: "needs_brief", statusAt: at("2026-12-14") }),
+      req({ id: "e", title: "Banner Seminar", status: "submitted", statusAt: at("2026-12-11") }),
+      req({ id: "f", title: "Feed Natal", status: "in_progress", publishDate: "2026-12-30", designerId: designer.id }),
+      req({ id: "g", title: "Sudah Batal", status: "cancelled", publishDate: "2026-12-16", socialId: social.id }),
+    ];
+    const msgs = reminderMessages(requests, users, today, 2);
+    const of = (id: string) => msgs.find((m) => m.userIds.includes(id));
+    expect(of(social.id)).toMatchObject({ title: "Tayang besok", body: "Story Hari Ibu tayang besok.", url: "/requests/a", tag: "reminder" });
+    expect(of(designer.id)).toMatchObject({ title: "Desain belum dikirim", body: "Poster Lomba Bisnis tayang lusa, desainnya belum dikirim." });
+    expect(of(pj.id)).toMatchObject({ title: "Hasil desain menunggu kamu cek", body: "Open Recruitment menunggu kamu cek sejak 3 hari lalu.", url: "/requests/c" });
+    expect(of(picEkraf.id)).toMatchObject({ title: "Brief belum dicek", body: "Banner Seminar dari Ekraf belum dicek sejak 4 hari lalu." });
+    // A returned brief one day old is not nagged yet; a blocked PIC hears nothing.
+    expect(msgs.some((m) => m.body.includes("Rekap Bulanan"))).toBe(false);
+    expect(of(blocked.id)).toBeUndefined();
+    expect(msgs.every((m) => m.userIds.length === 1)).toBe(true);
+  });
+
+  it("sums up several items for one person", () => {
+    const requests = [
+      req({ id: "a", title: "Story A", status: "in_review", statusAt: at("2026-12-10") }),
+      req({ id: "b", title: "Story B", status: "in_review", statusAt: at("2026-12-11") }),
+      req({ id: "c", title: "Story C", status: "needs_brief", statusAt: at("2026-12-12") }),
+      req({ id: "d", title: "Story D", status: "needs_brief", statusAt: at("2026-12-13") }),
+    ];
+    const [msg] = reminderMessages(requests, users, today, 2);
+    expect(msg).toMatchObject({ userIds: [pj.id], title: "4 request butuh perhatianmu", url: "/" });
+    expect(msg!.body).toBe("Story A menunggu kamu cek sejak 5 hari lalu. Story B menunggu kamu cek sejak 4 hari lalu. Story C menunggu brief kamu sejak 3 hari lalu. Dan 1 lainnya.");
+  });
+});
+
+describe("once a day", () => {
+  it("lets only the first caller send the day's reminders", async () => {
+    const { Store } = await import("../server/store/store");
+    const { MemoryBackend } = await import("../server/store/backends");
+    const store = new Store(new MemoryBackend("reminders"), "reminders", null);
+    expect(await store.claimDay("push_reminders", "2026-12-15")).toBe(true);
+    expect(await store.claimDay("push_reminders", "2026-12-15")).toBe(false);
+    expect(await store.claimDay("push_reminders", "2026-12-16")).toBe(true);
   });
 });

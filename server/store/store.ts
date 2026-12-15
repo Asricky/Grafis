@@ -563,6 +563,26 @@ export class Store {
     });
   }
 
+  /**
+   * Marks `day` as done for a once-a-day job and says whether this caller got it. Reads the sheet
+   * fresh under the settings lock, so of two isolates racing, the second sees the first's mark.
+   */
+  async claimDay(key: string, day: string): Promise<boolean> {
+    return withLock(`${this.ns}:settings`, async () => {
+      const snap = await this.snapshot(true);
+      const existing = snap.settingRows.find((s) => s.item.key === key);
+      if ((existing?.item.value as { day?: string } | null)?.day === day) return false;
+      const header = snap.headers[SETTINGS.name]?.length ? snap.headers[SETTINGS.name]! : headerOf(SETTINGS);
+      const row: SettingRow = { key, value: { day }, updatedAt: nowIso(), updatedBy: "system" };
+      await this.commit([
+        existing
+          ? { type: "update", tab: SETTINGS.name, rowNumber: existing.rowNumber, row: encodeRow(SETTINGS, header, row) }
+          : { type: "append", tab: SETTINGS.name, rows: [encodeRow(SETTINGS, header, row)] },
+      ]);
+      return true;
+    });
+  }
+
   async replaceDepartments(items: Department[]): Promise<void> {
     await this.replace(DEPARTMENTS, items);
   }

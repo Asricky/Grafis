@@ -38,7 +38,7 @@ import { addComment, canView, createRequest, importRows, patchRequest, runAction
 import { SYNC_KEY, autoSync, readSyncState, syncNow, type SyncSettings } from "./services/matrixSync";
 import { limiter } from "./limits";
 import { canSeePhoto, checkNewPhotos, cleanPhotoName, photoKey, previewKey } from "./photos";
-import { approvedMessages, commentMessages, deliver, pendingAccountMessages, requestMessages, vapidKeys, type PushMessage } from "./push/notify";
+import { approvedMessages, commentMessages, deliver, pendingAccountMessages, requestMessages, sendDailyReminders, vapidKeys, type PushMessage } from "./push/notify";
 import { b64urlToBytes, isPushEndpoint, sendPush } from "./push/webpush";
 import { hashPassword, nameKey, temporaryPassword, verifyPassword } from "./password";
 import { COOKIE, clearCookieHeader, cookieHeader, createSession, needsRefresh, readSession, sessionSecret } from "./session";
@@ -191,6 +191,29 @@ function notify(c: C, store: Store, build: (snap: Snapshot) => PushMessage[]) {
 
 const usersOf = (snap: Snapshot) => snap.users.map((u) => u.item);
 
+/** Hour (WIB) from which the day's reminders may go out. */
+const REMINDER_HOUR = 7;
+let remindedOn = "";
+
+/**
+ * Pages Functions have no scheduled jobs, so the daily reminders ride on the first signed-in request
+ * after 07:00 WIB, like the matrix sync. The store makes sure only one isolate sends them.
+ */
+function kickReminders(c: C) {
+  if (!vapidKeys(c.env)) return;
+  const now = new Date();
+  const today = todayWIB(now);
+  if (remindedOn === today || (now.getUTCHours() + 7) % 24 < REMINDER_HOUR) return;
+  let ctx: { waitUntil(p: Promise<unknown>): void };
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    return;
+  }
+  remindedOn = today;
+  ctx.waitUntil(sendDailyReminders(c.env, c.get("store"), today).catch((err) => console.error("reminders failed", err)));
+}
+
 async function startSession(c: C, user: User) {
   const token = await createSession(sessionSecret(c.env.SESSION_SECRET), user.id, user.sessionEpoch || 0);
   c.header("set-cookie", cookieHeader(token, secure(c)), { append: true });
@@ -247,6 +270,7 @@ const auth = async (c: C, next: () => Promise<void>) => {
   }
   c.set("me", me);
   await next();
+  kickReminders(c);
 };
 
 const admin = async (c: C, next: () => Promise<void>) => {

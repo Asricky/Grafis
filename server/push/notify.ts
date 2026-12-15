@@ -2,9 +2,10 @@
 // it concerns: the PIC of the division for a new request, the person just assigned, the PJ when
 // their brief comes back or a design is ready, the designer when a revision is asked for. Whoever
 // made the change never gets a message about it, and nobody gets two messages for one change.
+// Once a day, a reminder per person gathers what is waiting on them (reminderMessages).
 
 import { formatLabel, TEAM_ROLE_LABEL, type TeamRole } from "../../shared/constants";
-import { shortDate } from "../../shared/dates";
+import { addDays, diffDays, shortDate, wibDateOf } from "../../shared/dates";
 import type { RequestItem, User } from "../../shared/types";
 import type { Env } from "../env";
 import type { Store } from "../store/store";
@@ -114,6 +115,14 @@ export function requestMessages(before: RequestItem | null, after: RequestItem, 
         break;
     }
   }
+
+  // A new date or time matters to everyone working towards it. Someone told about a status change
+  // in the same save already has the request open in front of them.
+  const moved = before && (before.publishDate !== r.publishDate || before.publishEnd !== r.publishEnd || before.publishTime !== r.publishTime);
+  if (moved && !["cancelled", "rejected", "done"].includes(r.status)) {
+    const at = r.publishTime ? `, jam ${r.publishTime}` : "";
+    msgs.push({ userIds: [r.requesterId, r.designerId, r.socialId, r.picId], title: "Jadwal tayang diubah", body: `${r.title} sekarang ${when(r)}${at}.`, url, tag });
+  }
   return finish(msgs, actor.id, users);
 }
 
@@ -122,6 +131,84 @@ export function commentMessages(r: RequestItem, actor: User, message: string, us
   const assignees = [r.picId, r.designerId, r.socialId].filter(Boolean);
   const ids = [r.requesterId, ...(assignees.length ? assignees : picsFor(r.department, users))];
   return finish([{ userIds: ids, title: `${firstName(actor.name)} berkomentar`, body: `${r.title}: "${clip(message.trim(), 160)}"`, url: requestUrl(r, "riwayat"), tag: `comment-${r.id}` }], actor.id, users);
+}
+
+export const REMINDER_KEY = "push_reminders";
+
+interface Due {
+  userIds: string[];
+  req: RequestItem;
+  title: string;
+  line: string;
+  /** Lower comes first: what goes out today before what has only been waiting. */
+  rank: number;
+}
+
+/**
+ * The day's reminders, one message per person: what is due soon or has waited too long on them.
+ * Posting today or tomorrow (sosmed), a design not sent with two days left (designer), a design or
+ * a returned brief left two days with the PJ, and a brief DCM hasn't checked in `escalationDays`
+ * (PIC). Without someone assigned, the division's PIC hears it.
+ */
+export function reminderMessages(requests: RequestItem[], users: User[], today: string, escalationDays: number): PushMessage[] {
+  const tomorrow = addDays(today, 1);
+  const day = (d: string) => (d === today ? "hari ini" : d === tomorrow ? "besok" : "lusa");
+  const dues: Due[] = [];
+  for (const r of requests) {
+    const team = r.picId ? [r.picId] : picsFor(r.department, users);
+    const since = wibDateOf(r.statusAt || r.updatedAt || r.submittedAt);
+    const waited = since ? diffDays(since, today) : 0;
+    const left = r.publishDate ? diffDays(today, r.publishDate) : -1;
+    if (r.status === "ready" && left >= 0 && left <= 1) {
+      dues.push({ userIds: r.socialId ? [r.socialId] : team, req: r, title: `Tayang ${day(r.publishDate)}`, line: `${r.title} tayang ${day(r.publishDate)}.`, rank: 0 });
+    } else if (r.status === "in_progress" && left >= 0 && left <= 2) {
+      dues.push({ userIds: r.designerId ? [r.designerId] : team, req: r, title: "Desain belum dikirim", line: `${r.title} tayang ${day(r.publishDate)}, desainnya belum dikirim.`, rank: 1 });
+    } else if (r.status === "in_review" && waited >= 2) {
+      dues.push({ userIds: [r.requesterId], req: r, title: "Hasil desain menunggu kamu cek", line: `${r.title} menunggu kamu cek sejak ${waited} hari lalu.`, rank: 2 });
+    } else if (r.status === "needs_brief" && waited >= 2) {
+      dues.push({ userIds: [r.requesterId], req: r, title: "Brief belum dilengkapi", line: `${r.title} menunggu brief kamu sejak ${waited} hari lalu.`, rank: 3 });
+    } else if (r.status === "submitted" && waited >= escalationDays) {
+      dues.push({ userIds: team, req: r, title: "Brief belum dicek", line: `${r.title} dari ${r.department} belum dicek sejak ${waited} hari lalu.`, rank: 4 });
+    }
+  }
+
+  const active = new Set(users.filter((u) => u.status === "active").map((u) => u.id));
+  const perUser = new Map<string, Due[]>();
+  for (const d of dues) {
+    for (const id of new Set(d.userIds)) if (id && active.has(id)) perUser.set(id, [...(perUser.get(id) ?? []), d]);
+  }
+  const out: PushMessage[] = [];
+  for (const [id, list] of perUser) {
+    list.sort((a, b) => a.rank - b.rank || a.req.publishDate.localeCompare(b.req.publishDate));
+    const first = list[0]!;
+    const more = list.length - 3;
+    out.push(
+      list.length === 1
+        ? { userIds: [id], title: first.title, body: clip(first.line, 240), url: requestUrl(first.req), tag: "reminder" }
+        : {
+            userIds: [id],
+            title: `${list.length} request butuh perhatianmu`,
+            body: clip(`${list.slice(0, 3).map((d) => d.line).join(" ")}${more > 0 ? ` Dan ${more} lainnya.` : ""}`, 240),
+            url: "/",
+            tag: "reminder",
+          },
+    );
+  }
+  return out;
+}
+
+/** Sends the day's reminders once, whichever request first gets here after the hour. */
+export async function sendDailyReminders(env: Env, store: Store, today: string): Promise<void> {
+  if (!vapidKeys(env)) return;
+  if (!(await store.claimDay(REMINDER_KEY, today))) return;
+  const snap = await store.snapshot();
+  const messages = reminderMessages(
+    snap.requests.map((r) => r.item),
+    snap.users.map((u) => u.item),
+    today,
+    snap.settings.policy.escalationDays,
+  );
+  await deliver(env, store, messages);
 }
 
 /** A new account waiting for approval, to every admin. */
