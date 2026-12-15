@@ -4,6 +4,7 @@ import { useBootstrap } from "../lib/hooks";
 import { useSignOut } from "../components/SignOut";
 import { useNightTheme } from "../lib/theme";
 import { Avatar, Button, Pill } from "../components/ui";
+import { PushHost } from "../components/PushPrompt";
 import "../components/home.css";
 
 /** How often the screen asks again whether an admin has approved the account. */
@@ -89,6 +90,7 @@ export default function AwaitingApproval({ boot }: { boot: Bootstrap }) {
           </button>
         </div>
       </main>
+      <PushHost me={me} />
     </div>
   );
 }

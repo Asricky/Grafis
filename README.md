@@ -25,7 +25,8 @@ Beranda tim DCM di laptop: request aktif per tahap, pintasan, dan jadwal tayang 
 - **Pantau status:** lihat request kamu dan request divisimu, dari brief sampai tayang.
 - **Setujui atau minta revisi:** cek hasil desain langsung dari HP.
 - **Kalender tayang:** lihat jadwal semua divisi biar nggak bentrok.
-- **Notifikasi:** lonceng di atas memberi tahu tiap ada kabar dari tim DCM.
+- **Notifikasi:** lonceng di atas memberi tahu tiap ada kabar dari tim DCM. Kalau aplikasinya sudah dipasang di layar utama, aplikasi menawarkan notifikasi di HP: kabar saat brief diterima atau dikembalikan, saat hasil desain siap dicek, dan saat ada komentar baru. Bisa dinyalakan atau dimatikan kapan saja di Akun.
+- **Selalu versi terbaru:** begitu ada pembaruan, muncul ajakan untuk memuat ulang.
 - **Cari cepat:** tombol kaca pembesar membuka pencarian untuk menu, format, dan request.
 - **Tur singkat:** waktu pertama masuk, aplikasi mengajak kamu keliling enam langkah. Mau lihat lagi? Buka Akun, lalu Putar tur lagi.
 
@@ -38,6 +39,7 @@ PJ cuma membuat request dan memantau prosesnya. Desain dan produksi tetap dikerj
 - Lihat antrean, jadwal tayang, dan statistik request.
 - Atur pengguna (setujui akun baru, ubah peran, blokir, hapus akun), aturan, divisi, dan proker.
 - Impor dari Content Matrix, atau nyalakan sinkron dua arah supaya aplikasi dan matrix selalu sama.
+- Dapat notifikasi di HP saat ada request baru dari divisi yang kamu pegang sebagai PIC, saat kamu ditugaskan, saat PJ minta revisi, dan saat ada komentar. Akun baru yang menunggu persetujuan juga dikabarkan ke semua admin.
 
 ## Cara kerjanya
 
@@ -157,6 +159,7 @@ Spreadsheet database berisi satu tab untuk tiap tabel. Tab dan kolom header yang
 | `departments` | Divisi dan nama lain yang dipakai untuknya |
 | `programs` | Proker dan divisinya |
 | `settings` | Aturan dan pengaturan organisasi, disimpan sebagai JSON |
+| `push_devices` | Perangkat yang menyalakan notifikasi, satu baris per browser |
 
 Tiap baris punya nomor `version`. Kalau dua orang menyimpan request yang sama, simpanan kedua ditolak dan diminta memuat ulang, jadi simpanan pertama tidak tertimpa.
 

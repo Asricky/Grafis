@@ -9,6 +9,8 @@ import {
   ALL_TABLES,
   CORE_TABS,
   CREDENTIALS,
+  PUSH_DEVICES,
+  type PushDevice,
   DEPARTMENTS,
   PROGRAMS,
   REQUESTS,
@@ -65,6 +67,8 @@ export interface Snapshot {
   settingRows: Located<SettingRow>[];
   /** Server only: never put a snapshot or a credential in a response. */
   credentials: Located<Credential>[];
+  /** Server only, like credentials. */
+  pushDevices: Located<PushDevice>[];
   headers: Record<string, string[]>;
 }
 
@@ -214,6 +218,7 @@ export class Store {
       settings: { policy: normalizePolicy(setting("policy") ?? DEFAULT_POLICY), org },
       settingRows,
       credentials: decodeTable(CREDENTIALS, g[CREDENTIALS.name], "user_id"),
+      pushDevices: decodeTable(PUSH_DEVICES, g[PUSH_DEVICES.name]),
       headers: Object.fromEntries(CORE_TABS.map((t) => [t, gridHeader(g[t])])),
     };
   }
@@ -337,6 +342,9 @@ export class Store {
       const ops: WriteOp[] = [{ type: "update", tab: USERS.name, rowNumber: located.rowNumber, row: blank(USERS.name, headerOf(USERS).length) }];
       const credential = snap.credentials.find((c) => c.item.id === id);
       if (credential) ops.push({ type: "update", tab: CREDENTIALS.name, rowNumber: credential.rowNumber, row: blank(CREDENTIALS.name, headerOf(CREDENTIALS).length) });
+      for (const d of snap.pushDevices.filter((p) => p.item.userId === id)) {
+        ops.push({ type: "update", tab: PUSH_DEVICES.name, rowNumber: d.rowNumber, row: blank(PUSH_DEVICES.name, headerOf(PUSH_DEVICES).length) });
+      }
       await this.commit(ops);
     });
   }
@@ -487,6 +495,41 @@ export class Store {
           ? { type: "update", tab: CREDENTIALS.name, rowNumber: existing.rowNumber, row: encodeRow(CREDENTIALS, header, row) }
           : { type: "append", tab: CREDENTIALS.name, rows: [encodeRow(CREDENTIALS, header, row)] },
       ]);
+    });
+  }
+
+  /**
+   * Saves a device's push subscription for a user. Writes only when something changed, since the
+   * app sends it again every time it opens. A device someone else signed in on moves to this user.
+   */
+  async savePushDevice(device: Omit<PushDevice, "createdAt">): Promise<void> {
+    const same = (d: PushDevice) => d.userId === device.userId && d.endpoint === device.endpoint && d.p256dh === device.p256dh && d.auth === device.auth;
+    const cached = (await this.snapshot()).pushDevices.find((d) => d.item.id === device.id);
+    if (cached && same(cached.item)) return;
+    await withLock(`${this.ns}:push`, async () => {
+      const snap = await this.snapshot(true);
+      const existing = snap.pushDevices.find((d) => d.item.id === device.id);
+      if (existing && same(existing.item)) return;
+      const header = snap.headers[PUSH_DEVICES.name]?.length ? snap.headers[PUSH_DEVICES.name]! : headerOf(PUSH_DEVICES);
+      const row: PushDevice = { ...device, createdAt: existing?.item.createdAt ?? nowIso() };
+      await this.commit([
+        existing
+          ? { type: "update", tab: PUSH_DEVICES.name, rowNumber: existing.rowNumber, row: encodeRow(PUSH_DEVICES, header, row) }
+          : { type: "append", tab: PUSH_DEVICES.name, rows: [encodeRow(PUSH_DEVICES, header, row)] },
+      ]);
+    });
+  }
+
+  /** Forgets devices (turned off, or gone at the push service). Rows are blanked in place. */
+  async removePushDevices(ids: string[], onlyUser?: string): Promise<void> {
+    if (!ids.length) return;
+    await withLock(`${this.ns}:push`, async () => {
+      const snap = await this.snapshot(true);
+      const width = Math.max(headerOf(PUSH_DEVICES).length, (snap.headers[PUSH_DEVICES.name] ?? []).length);
+      const ops: WriteOp[] = snap.pushDevices
+        .filter((d) => ids.includes(d.item.id) && (!onlyUser || d.item.userId === onlyUser))
+        .map((d) => ({ type: "update", tab: PUSH_DEVICES.name, rowNumber: d.rowNumber, row: Array.from({ length: width }, () => "") }));
+      if (ops.length) await this.commit(ops);
     });
   }
 

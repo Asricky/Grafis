@@ -164,9 +164,34 @@ export const SETTINGS: TableDef<SettingRow> = {
   ],
 };
 
-export const ALL_TABLES = [USERS, REQUESTS, ACTIVITY, DEPARTMENTS, PROGRAMS, SETTINGS, CREDENTIALS] as const;
-export const CORE_TABS = [USERS.name, REQUESTS.name, DEPARTMENTS.name, PROGRAMS.name, SETTINGS.name, CREDENTIALS.name];
-export const SCHEMA_VERSION = "5";
+/** A device that turned on notifications: one browser's Web Push subscription. `id` is a hash of
+ *  the endpoint, so the same device signing in again updates its row instead of adding one. */
+export interface PushDevice {
+  id: string;
+  userId: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  device: string;
+  createdAt: string;
+}
+
+export const PUSH_DEVICES: TableDef<PushDevice> = {
+  name: "push_devices",
+  cols: [
+    ["id", "id", "s"],
+    ["userId", "user_id", "s"],
+    ["endpoint", "endpoint", "s"],
+    ["p256dh", "p256dh", "s"],
+    ["auth", "auth", "s"],
+    ["device", "device", "s"],
+    ["createdAt", "created_at", "t"],
+  ],
+};
+
+export const ALL_TABLES = [USERS, REQUESTS, ACTIVITY, DEPARTMENTS, PROGRAMS, SETTINGS, CREDENTIALS, PUSH_DEVICES] as const;
+export const CORE_TABS = [USERS.name, REQUESTS.name, DEPARTMENTS.name, PROGRAMS.name, SETTINGS.name, CREDENTIALS.name, PUSH_DEVICES.name];
+export const SCHEMA_VERSION = "6";
 
 const JSON_DEFAULT: Record<string, unknown> = { slides: [], references: [], policyFlags: [], meta: {}, value: null, matrix: null };
 

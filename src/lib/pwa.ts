@@ -68,6 +68,18 @@ export function initPwa() {
         set({ updateReady: true });
       }
       reg.addEventListener("updatefound", () => track(reg.installing));
+      // An installed app can stay open for days: look for a new deploy whenever it comes back to the
+      // front or back online, and every few minutes while it is in use. At most once a minute.
+      let lastCheck = Date.now();
+      const check = () => {
+        if (document.visibilityState !== "visible" || Date.now() - lastCheck < 60_000) return;
+        lastCheck = Date.now();
+        void reg.update().catch(() => undefined);
+      };
+      document.addEventListener("visibilitychange", check);
+      window.addEventListener("focus", check);
+      window.addEventListener("online", check);
+      setInterval(check, 5 * 60 * 1000);
       let reloading = false;
       navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (reloading) return;
@@ -80,7 +92,6 @@ export function initPwa() {
         // instead of taking the page away mid-task.
         if (hadController) set({ updateReady: true });
       });
-      setInterval(() => void reg.update(), 30 * 60 * 1000);
     } catch {
       /* offline support is optional */
     }

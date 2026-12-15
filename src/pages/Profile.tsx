@@ -12,6 +12,7 @@ import { startTour } from "../lib/tour";
 import { useSignOut } from "../components/SignOut";
 import { TopBar } from "../components/TopBar";
 import { useToast } from "../components/Toast";
+import { NotificationsCard } from "../components/PushPrompt";
 import { Avatar, Button, Card, Pill, SectionTitle, Segmented, SelectField, Skeleton, TextField } from "../components/ui";
 
 const ROW = "press flex min-h-14 items-center gap-3 rounded-tile px-3 text-body font-semibold transition-colors duration-200 hover:bg-surface-hover";
@@ -263,6 +264,7 @@ export default function Profile() {
           {me.role === "requester" && <TourCard />}
           <ThemeCard />
           <InstallCard />
+          <NotificationsCard me={me} />
 
           {(settings.org.waGroupUrl || (isAdmin && settings.org.sheetUrl)) && (
             <Card className="p-2">

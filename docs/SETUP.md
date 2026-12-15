@@ -187,7 +187,18 @@ Run these commands in PowerShell from the project folder.
 
    `wrangler.toml` binds it as `PHOTOS`. Without the bucket, photo uploads answer 503 and everything else keeps working.
 
-8. Deploy:
+8. Turn on push notifications, once. Make a key pair and store both halves as secrets. The private key never leaves the two commands below:
+
+   ```powershell
+   node scripts/vapid-keys.mjs > vapid.tmp
+   (Get-Content vapid.tmp | Select-String '^VAPID_PUBLIC_KEY=').Line.Split('=', 2)[1] | npx wrangler pages secret put VAPID_PUBLIC_KEY --project-name dcmworkspace
+   (Get-Content vapid.tmp | Select-String '^VAPID_PRIVATE_KEY=').Line.Split('=', 2)[1] | npx wrangler pages secret put VAPID_PRIVATE_KEY --project-name dcmworkspace
+   Remove-Item vapid.tmp
+   ```
+
+   Keep the pair once it is in use: a new pair makes every device turn notifications on again. Without the secrets, the notification switch and prompt stay hidden and everything else works.
+
+9. Deploy:
 
    ```powershell
    npm run deploy
@@ -195,7 +206,7 @@ Run these commands in PowerShell from the project folder.
 
    The script builds the app and uploads `dist` together with the API in `functions/`. It always deploys to the production branch `main`, whatever Git branch you have checked out, so the production secrets apply.
 
-9. Open <https://dcmworkspace.pages.dev/api/health>. A reply of `{"ok":true,"store":"sheets"}` means the app reached the spreadsheet, and the six tabs now exist in it.
+10. Open <https://dcmworkspace.pages.dev/api/health>. A reply of `{"ok":true,"store":"sheets"}` means the app reached the spreadsheet, and its tabs now exist in it.
 
 Never set `DEV_LOGIN` in Cloudflare. Secret changes apply to the next deployment, so run `npm run deploy` after you change one.
 

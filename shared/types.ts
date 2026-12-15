@@ -180,4 +180,6 @@ export interface AppConfig {
   appName: string;
   /** Active division names, for the sign-up form. */
   departments: string[];
+  /** Web Push public key; empty when notifications are not set up. */
+  pushKey: string;
 }

@@ -14,6 +14,7 @@ import AccountDeleted from "../pages/AccountDeleted";
 import { awaitingApproval } from "../../shared/workflow";
 import { SessionContext } from "./session";
 import { Shell } from "./Shell";
+import { UpdatePrompt } from "../components/UpdatePrompt";
 
 /** Signed out last time: a black screen with the mark, so the sign-in screen settles in without a jump. */
 function SignInSplash() {
@@ -121,7 +122,17 @@ function LoadFailed({ message, retry }: { message: string; retry: () => void }) 
 }
 
 /** Decides between login, profile setup, the approval wait and the app, keeping the URL so deep links survive sign-in. */
+/** Every screen, signed in or not, hears about a new deploy. */
 export function Root() {
+  return (
+    <>
+      <Screen />
+      <UpdatePrompt />
+    </>
+  );
+}
+
+function Screen() {
   const boot = useBootstrap();
   if (boot.isPending) return <Splash />;
   if (boot.error) {

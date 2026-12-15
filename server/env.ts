@@ -19,6 +19,12 @@ export interface Env {
   DEV_DB?: KVNamespace;
   /** R2 bucket for the photos PJ attach to slides (wrangler.toml). Uploads answer 503 without it. */
   PHOTOS?: R2Bucket;
+  /** Web Push keys (P-256, base64url): the public one goes to browsers, the private one signs pushes.
+   *  Without both, notifications are off and the app hides the switch. */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  /** Contact for the push services, mailto: or https:. Defaults to the app's address. */
+  VAPID_SUBJECT?: string;
 }
 
 export function adminEmails(env: Env): string[] {

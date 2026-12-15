@@ -20,3 +20,8 @@ SHEET_ID=
 # The whole service account JSON key on one line (docs/SETUP.md, Part 2, shows how).
 # The Import page also needs it to read a Content Matrix shared with the service account.
 GOOGLE_SERVICE_ACCOUNT=
+
+# Push notifications. Make a pair with `node scripts/vapid-keys.mjs` and paste both lines here.
+# Without them the notification switch and prompt stay hidden.
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=

@@ -1,6 +1,7 @@
 // Emits /sw.js at build time with the list of hashed assets to precache.
 // Navigations: network first, cached app shell when offline. Hashed assets: cache first.
 // /api is never cached, so private data does not outlive the session on a shared phone.
+// Push: shows what the server sends (server/push) and opens the request when it is tapped.
 
 import type { Plugin } from "vite";
 import { createHash } from "node:crypto";
@@ -36,6 +37,54 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event.data === "skip-waiting") self.skipWaiting();
+});
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(self.registration.showNotification(data.title || "DCM Workspace", {
+    body: data.body || "",
+    icon: "/icons/icon-192.png",
+    tag: data.tag || undefined,
+    renotify: Boolean(data.tag),
+    data: { url: data.url || "/" },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const path = (event.notification.data && event.notification.data.url) || "/";
+  const url = new URL(path, self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const client = open.find((c) => new URL(c.url).origin === self.location.origin);
+    if (client) {
+      await client.focus();
+      // The app routes it without a reload (see Shell); an old page that ignores it still comes forward.
+      client.postMessage({ type: "open", url: url.pathname + url.search });
+      return;
+    }
+    await self.clients.openWindow(url.href);
+  })());
+});
+
+// The push service rotated this device's subscription: hand the new one to the server.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil((async () => {
+    const sub = event.newSubscription || (event.oldSubscription && await self.registration.pushManager.subscribe(event.oldSubscription.options));
+    if (!sub) return;
+    await fetch("/api/push/devices", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(Object.assign(sub.toJSON(), { device: "" })),
+    }).catch(() => undefined);
+  })());
 });
 
 self.addEventListener("fetch", (event) => {

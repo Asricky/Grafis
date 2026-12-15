@@ -5,6 +5,7 @@ import { applyUpdate, usePwa } from "../lib/pwa";
 import { BrandMark } from "../components/AuthChrome";
 import { Avatar, Button, cx } from "../components/ui";
 import { TourHost } from "../components/Tour";
+import { PushHost } from "../components/PushPrompt";
 import { useSession } from "./session";
 
 type Icon = ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -222,7 +223,7 @@ function StatusBanners() {
 }
 
 export function Shell() {
-  const { isAdmin } = useSession();
+  const { isAdmin, me } = useSession();
   const { pathname } = useLocation();
   const items = mainNav(isAdmin);
   const active = activeIndex(pathname);
@@ -247,6 +248,7 @@ export function Shell() {
       {!hidesNav(pathname) && <BottomNav items={items} active={active} />}
       <StatusBanners />
       <TourHost />
+      <PushHost me={me} />
       <ScrollRestoration />
     </div>
   );

@@ -3,6 +3,7 @@ import type { Action } from "../../shared/workflow";
 import type { ActionInput, ImportRow, ProfileInput, RequestInput, RequestPatch } from "../../shared/schemas";
 import type { Activity, ActivityFeedItem, AppConfig, AppSettings, Bootstrap, CalendarItem, Department, Program, RequestItem, User } from "../../shared/types";
 import { api } from "./api";
+import { forgetPushDevice } from "./push";
 
 export const keys = {
   config: ["config"] as const,
@@ -236,7 +237,11 @@ export function useImportCommit() {
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api<{ ok: boolean }>("/auth/logout", { body: {} }),
+    mutationFn: async () => {
+      // This device stops getting the account's notifications; whoever signs in next takes it over.
+      await forgetPushDevice();
+      return api<{ ok: boolean }>("/auth/logout", { body: {} });
+    },
     onSettled: () => {
       qc.clear();
       try {

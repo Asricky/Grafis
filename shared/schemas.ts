@@ -177,6 +177,18 @@ export const actionSchema = z.object({
 });
 export type ActionInput = z.infer<typeof actionSchema>;
 
+/** A browser's push subscription, as PushSubscription.toJSON() gives it, plus a device label. */
+export const pushDeviceSchema = z.object({
+  endpoint: z.string().trim().url().max(1000),
+  keys: z.object({
+    p256dh: z.string().regex(/^[A-Za-z0-9_-]{80,100}$/, "Kunci notifikasi tidak valid."),
+    auth: z.string().regex(/^[A-Za-z0-9_-]{16,32}$/, "Kunci notifikasi tidak valid."),
+  }),
+  device: text(60).default(""),
+});
+
+export const pushEndpointSchema = z.object({ endpoint: z.string().trim().url().max(1000) });
+
 export const commentSchema = z.object({
   message: text(1000).min(1, "Tulis komentar dulu."),
 });

@@ -15,6 +15,8 @@ import {
   passwordChangeSchema,
   profileSchema,
   programListSchema,
+  pushDeviceSchema,
+  pushEndpointSchema,
   requestInputSchema,
   requestPatchSchema,
   signInSchema,
@@ -36,11 +38,13 @@ import { addComment, canView, createRequest, importRows, patchRequest, runAction
 import { SYNC_KEY, autoSync, readSyncState, syncNow, type SyncSettings } from "./services/matrixSync";
 import { limiter } from "./limits";
 import { canSeePhoto, checkNewPhotos, cleanPhotoName, photoKey, previewKey } from "./photos";
+import { approvedMessages, commentMessages, deliver, pendingAccountMessages, requestMessages, vapidKeys, type PushMessage } from "./push/notify";
+import { b64urlToBytes, isPushEndpoint, sendPush } from "./push/webpush";
 import { hashPassword, nameKey, temporaryPassword, verifyPassword } from "./password";
 import { COOKIE, clearCookieHeader, cookieHeader, createSession, needsRefresh, readSession, sessionSecret } from "./session";
 import { getStore } from "./store";
 import type { Snapshot, Store } from "./store/store";
-import { HttpError, newId, nowIso } from "./util";
+import { HttpError, newId, nowIso, sha256Hex } from "./util";
 import type { z } from "zod";
 
 type AppEnv = { Bindings: Env; Variables: { me: User; store: Store } };
@@ -161,6 +165,31 @@ function kickSync(c: C, gapMs: number) {
   }
   ctx.waitUntil(autoSync(c.env, c.get("store"), c.req.url, () => sheetsApiFor(c.env), gapMs));
 }
+
+/**
+ * Sends notifications after the response, like kickSync. `build` runs then too, so working out who
+ * hears about a change never slows the change down. Tests have no execution context: nothing is sent.
+ */
+function notify(c: C, store: Store, build: (snap: Snapshot) => PushMessage[]) {
+  if (!vapidKeys(c.env)) return;
+  let ctx: { waitUntil(p: Promise<unknown>): void };
+  try {
+    ctx = c.executionCtx;
+  } catch {
+    return;
+  }
+  ctx.waitUntil(
+    (async () => {
+      try {
+        await deliver(c.env, store, build(await store.snapshot()));
+      } catch (err) {
+        console.error("notify failed", err);
+      }
+    })(),
+  );
+}
+
+const usersOf = (snap: Snapshot) => snap.users.map((u) => u.item);
 
 async function startSession(c: C, user: User) {
   const token = await createSession(sessionSecret(c.env.SESSION_SECRET), user.id, user.sessionEpoch || 0);
@@ -286,6 +315,7 @@ app.get("/config", async (c) => {
     storeReady,
     appName: APP_NAME,
     departments,
+    pushKey: vapidKeys(c.env) ? c.env.VAPID_PUBLIC_KEY! : "",
   };
   return c.json(config);
 });
@@ -393,6 +423,7 @@ app.post("/auth/signup", async (c) => {
     (fresh) => nameTaken(fresh, input.name),
   );
   await startSession(c, user);
+  notify(c, store, (s) => pendingAccountMessages(user, usersOf(s)));
   return c.json({ me: user, needsProfile: needsProfile(user) }, 201);
 });
 
@@ -470,6 +501,8 @@ app.use("/requests", auth, approved);
 app.use("/requests/*", auth, approved);
 app.use("/calendar", auth, approved);
 app.use("/activity", auth, approved);
+// Notifications need only a sign-in: someone waiting for approval can turn them on to hear when it comes.
+app.use("/push/*", auth);
 app.use("/photos", auth, approved);
 app.use("/photos/*", auth, approved);
 app.use("/users", auth, admin);
@@ -534,6 +567,8 @@ app.patch("/me", async (c) => {
     }
     return { next: { ...cur, name: input.name, department, phone: phone ?? "" } };
   });
+  // A Google account names its division here, after sign-in: that is when it is ready for approval.
+  if (saved.status === "pending" && !me.department && saved.department) notify(c, store, (s) => pendingAccountMessages(saved, usersOf(s)));
   return c.json({ me: saved, needsProfile: needsProfile(saved) });
 });
 
@@ -589,6 +624,7 @@ app.post("/requests", async (c) => {
   await checkNewPhotos(c.env.PHOTOS, me, input.slides);
   const item = await createRequest(c.get("store"), me, input);
   kickSync(c, 0);
+  notify(c, c.get("store"), (s) => requestMessages(null, item, me, usersOf(s)));
   return c.json({ item }, 201);
 });
 
@@ -611,13 +647,61 @@ app.get("/requests/:id", async (c) => {
 
 app.patch("/requests/:id", async (c) => {
   const input = await body(c, requestPatchSchema);
-  if (input.slides) {
-    const before = (await c.get("store").snapshot()).requests.find((r) => r.item.id === c.req.param("id"))?.item ?? null;
-    await checkNewPhotos(c.env.PHOTOS, c.get("me"), input.slides, before);
-  }
-  const item = await patchRequest(c.get("store"), c.get("me"), c.req.param("id"), input);
+  const store = c.get("store");
+  const before = (await store.snapshot("recent")).requests.find((r) => r.item.id === c.req.param("id"))?.item ?? null;
+  if (input.slides) await checkNewPhotos(c.env.PHOTOS, c.get("me"), input.slides, before);
+  const item = await patchRequest(store, c.get("me"), c.req.param("id"), input);
   kickSync(c, 0);
+  if (before) notify(c, store, (s) => requestMessages(before, item, c.get("me"), usersOf(s)));
   return c.json({ item });
+});
+
+// ---------------------------------------------------------------------------
+// Push notifications
+
+/** One row per browser: the same endpoint signing in again updates it. */
+const deviceId = async (endpoint: string) => (await sha256Hex(endpoint)).slice(0, 32);
+
+/** Saves this browser's subscription for the signed-in account. The app sends it every time it opens. */
+app.post("/push/devices", async (c) => {
+  if (!vapidKeys(c.env)) throw new HttpError(503, "Notifikasi belum disiapkan di server.");
+  const input = await body(c, pushDeviceSchema);
+  if (!isPushEndpoint(input.endpoint)) throw new HttpError(400, "Browser ini memakai layanan notifikasi yang belum didukung.");
+  const p256dh = b64urlToBytes(input.keys.p256dh);
+  if (p256dh.length !== 65 || p256dh[0] !== 4 || b64urlToBytes(input.keys.auth).length !== 16) throw new HttpError(400, "Kunci notifikasi tidak valid.");
+  await c.get("store").savePushDevice({
+    id: await deviceId(input.endpoint),
+    userId: c.get("me").id,
+    endpoint: input.endpoint,
+    p256dh: input.keys.p256dh,
+    auth: input.keys.auth,
+    device: input.device,
+  });
+  return c.json({ ok: true });
+});
+
+app.delete("/push/devices", async (c) => {
+  const { endpoint } = await body(c, pushEndpointSchema);
+  await c.get("store").removePushDevices([await deviceId(endpoint)], c.get("me").id);
+  return c.json({ ok: true });
+});
+
+/** Sends one notification to this browser, so the person sees it work right after turning it on. */
+app.post("/push/test", async (c) => {
+  const keys = vapidKeys(c.env);
+  if (!keys) throw new HttpError(503, "Notifikasi belum disiapkan di server.");
+  const { endpoint } = await body(c, pushEndpointSchema);
+  const store = c.get("store");
+  const id = await deviceId(endpoint);
+  const device = (await store.snapshot("recent")).pushDevices.find((d) => d.item.id === id && d.item.userId === c.get("me").id)?.item;
+  if (!device) throw new HttpError(404, "Perangkat ini belum terdaftar. Matikan lalu nyalakan lagi notifikasinya.");
+  const status = await sendPush(device, { title: "Notifikasi sudah aktif", body: "Kabar soal request akan muncul di perangkat ini.", url: "/", tag: "test" }, keys);
+  if (status === 404 || status === 410) {
+    await store.removePushDevices([id]);
+    throw new HttpError(410, "Langganan notifikasi di perangkat ini sudah kedaluwarsa. Nyalakan lagi notifikasinya.");
+  }
+  if (status >= 400) throw new HttpError(502, `Layanan notifikasi menolak pesannya (${status}). Coba lagi nanti.`);
+  return c.json({ ok: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -672,14 +756,21 @@ app.get("/photos/:id", async (c) => {
 
 app.post("/requests/:id/actions", async (c) => {
   const input = await body(c, actionSchema);
-  const item = await runAction(c.get("store"), c.get("me"), c.req.param("id"), input);
+  const store = c.get("store");
+  const before = (await store.snapshot("recent")).requests.find((r) => r.item.id === c.req.param("id"))?.item ?? null;
+  const item = await runAction(store, c.get("me"), c.req.param("id"), input);
   kickSync(c, 0);
+  if (before) notify(c, store, (s) => requestMessages(before, item, c.get("me"), usersOf(s), input.note));
   return c.json({ item });
 });
 
 app.post("/requests/:id/comments", async (c) => {
   const { message } = await body(c, commentSchema);
   const activity = await addComment(c.get("store"), c.get("me"), c.req.param("id"), message);
+  notify(c, c.get("store"), (s) => {
+    const req = s.requests.find((r) => r.item.id === activity.requestId)?.item;
+    return req ? commentMessages(req, c.get("me"), message, usersOf(s)) : [];
+  });
   return c.json({ activity }, 201);
 });
 
@@ -757,7 +848,9 @@ app.patch("/users/:id", async (c) => {
   const input = await body(c, userUpdateSchema);
   const id = c.req.param("id");
   const store = c.get("store");
+  let wasPending = false;
   const saved = await store.updateUser(id, input.version, (cur, { snapshot }) => {
+    wasPending = cur.status === "pending";
     if (cur.id === me.id && (input.role === "requester" || input.status === "blocked")) {
       throw new HttpError(400, "Kamu tidak bisa menurunkan atau memblokir akunmu sendiri.");
     }
@@ -790,6 +883,7 @@ app.patch("/users/:id", async (c) => {
       },
     };
   });
+  if (wasPending && saved.status === "active") notify(c, store, () => approvedMessages(saved, me));
   return c.json({ item: saved });
 });
 
