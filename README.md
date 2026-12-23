@@ -135,7 +135,7 @@ Mau mencoba login Google dan spreadsheet sungguhan di komputer sendiri? Ikuti [b
 
 ## Mengirim perubahan
 
-Buat branch, lalu buka pull request ke `main`. GitHub menjalankan cek tipe, tes, dan build. Setelah di-merge, versi baru otomatis terpasang di web, jadi kamu tidak perlu akses Cloudflare. Pengaturannya ada di [bagian 5 panduan setup](docs/SETUP.md#part-5-deploy-from-github-optional).
+Buat branch, lalu buka pull request ke `main`. GitHub menjalankan cek tipe, tes, dan build. Setelah direview dan di-merge, pengelola memasang versi barunya di web, jadi kamu tidak perlu akses Cloudflare. Langkahnya ada di [bagian 5 panduan setup](docs/SETUP.md#part-5-changes-from-contributors).
 
 ## Struktur folder
 
