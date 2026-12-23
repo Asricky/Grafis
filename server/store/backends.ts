@@ -8,6 +8,8 @@ export type WriteOp =
   | { type: "append"; tab: string; rows: Row[] }
   /** rowNumber is the 1-based sheet row. */
   | { type: "update"; tab: string; rowNumber: number; row: Row }
+  /** Some cells of one row, as [0-based column, value]. The row's other cells are not touched. */
+  | { type: "cells"; tab: string; rowNumber: number; cells: Array<[number, Cell]> }
   /** Replaces the whole tab, header included. */
   | { type: "replace"; tab: string; rows: Row[] };
 
@@ -31,8 +33,27 @@ export function applyOps(grids: Record<string, Row[]>, ops: WriteOp[]): void {
     if (!grid) continue;
     if (op.type === "append") grid.push(...op.rows.map((r) => [...r]));
     else if (op.type === "update") grid[op.rowNumber - 1] = [...op.row];
+    else if (op.type === "cells") {
+      const row = [...(grid[op.rowNumber - 1] ?? [])];
+      for (const [col, value] of op.cells) {
+        while (row.length < col) row.push(null);
+        row[col] = value;
+      }
+      grid[op.rowNumber - 1] = row;
+    }
     else grids[op.tab] = op.rows.map((r) => [...r]);
   }
+}
+
+/** Neighbouring cells joined into runs, so a partial row costs as few Sheets requests as it can. */
+export function cellRuns(cells: Array<[number, Cell]>): Array<{ col: number; row: Row }> {
+  const runs: Array<{ col: number; row: Row }> = [];
+  for (const [col, value] of [...cells].sort((a, b) => a[0] - b[0])) {
+    const last = runs[runs.length - 1];
+    if (last && last.col + last.row.length === col) last.row.push(value);
+    else runs.push({ col, row: [value] });
+  }
+  return runs;
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +271,16 @@ export class SheetsBackend implements GridBackend {
             fields: "userEnteredValue",
           },
         });
+      } else if (op.type === "cells") {
+        for (const run of cellRuns(op.cells)) {
+          requests.push({
+            updateCells: {
+              start: { sheetId, rowIndex: op.rowNumber - 1, columnIndex: run.col },
+              rows: [rowData(run.row)],
+              fields: "userEnteredValue",
+            },
+          });
+        }
       } else {
         requests.push({
           updateCells: {

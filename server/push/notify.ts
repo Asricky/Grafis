@@ -35,6 +35,16 @@ export function picsFor(department: string, users: User[]): string[] {
   return (theirs.length ? theirs : pics.length ? pics : admins).map((u) => u.id);
 }
 
+/**
+ * The request with only current DCM admins assigned. Someone demoted, blocked or deleted since
+ * counts as nobody: they no longer hear about it, and the division's PIC does instead.
+ */
+function withCurrentStaff(r: RequestItem, users: User[]): RequestItem {
+  const staff = new Set(users.filter((u) => u.role === "admin" && u.status === "active").map((u) => u.id));
+  const keep = (id: string) => (staff.has(id) ? id : "");
+  return { ...r, picId: keep(r.picId), designerId: keep(r.designerId), socialId: keep(r.socialId) };
+}
+
 /** Drops the actor, people who can't use the app now, and anyone an earlier message already reached. */
 function finish(messages: PushMessage[], actorId: string, users: User[]): PushMessage[] {
   const active = new Set(users.filter((u) => u.status === "active").map((u) => u.id));
@@ -56,7 +66,7 @@ const ROLE_FIELD: Array<[TeamRole, "picId" | "designerId" | "socialId"]> = [
 
 /** Messages for a request created (`before` null) or changed by `actor`. `note` is the reason given with an action. */
 export function requestMessages(before: RequestItem | null, after: RequestItem, actor: User, users: User[], note?: string): PushMessage[] {
-  const r = after;
+  const r = withCurrentStaff(after, users);
   const url = requestUrl(r);
   const tag = `request-${r.id}`;
   const owner = [r.requesterId];
@@ -127,7 +137,8 @@ export function requestMessages(before: RequestItem | null, after: RequestItem, 
 }
 
 /** A comment goes to everyone working on the request; a PJ's comment with no one assigned yet goes to the PIC. */
-export function commentMessages(r: RequestItem, actor: User, message: string, users: User[]): PushMessage[] {
+export function commentMessages(req: RequestItem, actor: User, message: string, users: User[]): PushMessage[] {
+  const r = withCurrentStaff(req, users);
   const assignees = [r.picId, r.designerId, r.socialId].filter(Boolean);
   const ids = [r.requesterId, ...(assignees.length ? assignees : picsFor(r.department, users))];
   return finish([{ userIds: ids, title: `${firstName(actor.name)} berkomentar`, body: `${r.title}: "${clip(message.trim(), 160)}"`, url: requestUrl(r, "riwayat"), tag: `comment-${r.id}` }], actor.id, users);
@@ -154,7 +165,8 @@ export function reminderMessages(requests: RequestItem[], users: User[], today: 
   const tomorrow = addDays(today, 1);
   const day = (d: string) => (d === today ? "hari ini" : d === tomorrow ? "besok" : "lusa");
   const dues: Due[] = [];
-  for (const r of requests) {
+  for (const req of requests) {
+    const r = withCurrentStaff(req, users);
     const team = r.picId ? [r.picId] : picsFor(r.department, users);
     const since = wibDateOf(r.statusAt || r.updatedAt || r.submittedAt);
     const waited = since ? diffDays(since, today) : 0;

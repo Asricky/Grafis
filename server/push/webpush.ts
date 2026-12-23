@@ -78,6 +78,18 @@ export async function hkdf(salt: Uint8Array<ArrayBuffer>, ikm: Uint8Array<ArrayB
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, length * 8));
 }
 
+/** Whether a browser's keys can be encrypted to: a real P-256 point and a 16-byte secret. */
+export async function validPushKeys(keys: Pick<PushTarget, "p256dh" | "auth">): Promise<boolean> {
+  try {
+    const point = b64urlToBytes(keys.p256dh);
+    if (point.length !== 65 || point[0] !== 4 || b64urlToBytes(keys.auth).length !== 16) return false;
+    await crypto.subtle.importKey("raw", point, { name: "ECDH", namedCurve: "P-256" }, false, []);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const RECORD_SIZE = 4096;
 
 /**

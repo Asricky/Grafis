@@ -181,6 +181,13 @@ describe("slide photos", () => {
     expect(res.data.item.slides[0].photos).toEqual([photo]);
   });
 
+  it("opens a photo whose long name was cut in the middle of an emoji", async () => {
+    const up = await owner.upload(jpeg(), null, `${"a".repeat(119)}😀.jpg`);
+    expect(up.status).toBe(201);
+    expect(up.data.photo.name).toBe("a".repeat(119));
+    expect((await owner.raw("GET", `/photos/${up.data.photo.id}`)).status).toBe(200);
+  });
+
   it("answers 503 when no bucket is bound", async () => {
     const bare = new Client({ ...env, PHOTOS: undefined });
     await bare.pj("tanpa.bucket@dcm.test", "Tanpa Bucket", "Ekraf");

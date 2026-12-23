@@ -26,6 +26,7 @@ import {
   cellTooLong,
   decodeRow,
   decodeTable,
+  encodeCells,
   encodeRow,
   gridHeader,
   headerOf,
@@ -54,6 +55,8 @@ import {
 const TTL_MS = 20_000;
 /** How old a copy a "recent" read accepts. */
 const RECENT_MS = 3_000;
+/** Notification devices kept per account. A new one past this replaces the oldest. */
+export const MAX_PUSH_DEVICES = 10;
 /** Settings key whose row records that the default departments were written. */
 const SEEDED_KEY = "defaults_seeded";
 /** Settings key whose row records that the tracker's proker categories were written. */
@@ -307,7 +310,7 @@ export class Store {
   /** Writes ops, then folds them into the cached grids so the next read sees them. */
   private async commit(ops: WriteOp[]): Promise<void> {
     for (const op of ops) {
-      const rows = op.type === "update" ? [op.row] : op.rows;
+      const rows = op.type === "update" ? [op.row] : op.type === "cells" ? [op.cells.map(([, value]) => value)] : op.rows;
       if (rows.some(cellTooLong)) {
         throw new HttpError(413, "Isian terlalu panjang untuk disimpan. Pindahkan brief panjang ke Google Docs lalu tempel link-nya.");
       }
@@ -393,7 +396,8 @@ export class Store {
    * under a writer that holds its row number. Requests and activity keep the names they were saved with.
    */
   async deleteUser(id: string, expectedVersion: number, check: (current: User, ctx: { snapshot: Snapshot }) => void): Promise<void> {
-    await withLock(`${USERS.name}:${id}`, async () => {
+    // One deletion at a time, so two admins deleting each other can't both pass the last-admin check.
+    await withLock(`${this.ns}:delete-user`, () => withLock(`${USERS.name}:${id}`, async () => {
       const snap = await this.snapshot(true);
       const located = snap.users.find((u) => u.item.id === id);
       if (!located) throw new HttpError(404, "Akun ini sudah tidak ada.");
@@ -409,7 +413,7 @@ export class Store {
         ops.push({ type: "update", tab: PUSH_DEVICES.name, rowNumber: d.rowNumber, row: blank(PUSH_DEVICES.name, headerOf(PUSH_DEVICES).length) });
       }
       await this.commit(ops);
-    });
+    }));
   }
 
   /** Request codes: DCM-YYMM-NNN, numbered per month of submission. */
@@ -471,7 +475,10 @@ export class Store {
         }
         const dataChanged = Object.keys(u.set).length > 0;
         const saved: RequestItem = { ...next, version: cur.version + 1, updatedAt: dataChanged ? now : cur.updatedAt };
-        ops.push({ type: "update", tab: REQUESTS.name, rowNumber: at.rowNumber, row: encodeRow(REQUESTS, header, saved) });
+        // Only the cells the sync changes. An edit saved in the app since the read above, on this
+        // isolate or another, keeps its other fields, and so do columns added to the sheet by hand.
+        const keys: Array<keyof RequestItem> = [...(Object.keys(u.set) as Array<keyof RequestItem>).filter((k) => next[k] !== cur[k]), "matrix", "version", "updatedAt"];
+        ops.push({ type: "cells", tab: REQUESTS.name, rowNumber: at.rowNumber, cells: encodeCells(REQUESTS, header, saved, keys) });
         updated++;
       }
       const codes = snap.requests.map((r) => r.item.code);
@@ -505,10 +512,12 @@ export class Store {
     await this.commit([{ type: "append", tab: ACTIVITY.name, rows: this.activityRows(await this.activityHeader(), acts) }]);
   }
 
-  async createUser(user: Omit<User, "id" | "version" | "createdAt" | "updatedAt">): Promise<User> {
+  /** `check` runs on a fresh read under the lock and throws to refuse. */
+  async createUser(user: Omit<User, "id" | "version" | "createdAt" | "updatedAt">, check?: (snap: Snapshot) => void): Promise<User> {
     return withLock(`${this.ns}:create-user`, async () => {
       const snap = await this.snapshot(true);
       if (user.email && snap.users.some((u) => u.item.email === user.email)) throw new HttpError(409, "E-mail ini sudah terdaftar.");
+      check?.(snap);
       const now = nowIso();
       const created: User = { ...user, id: newId(), version: 1, createdAt: now, updatedAt: now };
       const header = snap.headers[USERS.name]?.length ? snap.headers[USERS.name]! : headerOf(USERS);
@@ -575,22 +584,39 @@ export class Store {
       if (existing && same(existing.item)) return;
       const header = snap.headers[PUSH_DEVICES.name]?.length ? snap.headers[PUSH_DEVICES.name]! : headerOf(PUSH_DEVICES);
       const row: PushDevice = { ...device, createdAt: existing?.item.createdAt ?? nowIso() };
+      const encoded = encodeRow(PUSH_DEVICES, header, row);
+      // The oldest go first, and the new device takes over a row that comes free.
+      const extra = snap.pushDevices
+        .filter((d) => d.item.userId === device.userId && d.item.id !== device.id)
+        .sort((a, b) => b.item.createdAt.localeCompare(a.item.createdAt))
+        .slice(MAX_PUSH_DEVICES - 1)
+        .map((d) => d.rowNumber);
+      const at = existing?.rowNumber ?? extra.shift();
       await this.commit([
-        existing
-          ? { type: "update", tab: PUSH_DEVICES.name, rowNumber: existing.rowNumber, row: encodeRow(PUSH_DEVICES, header, row) }
-          : { type: "append", tab: PUSH_DEVICES.name, rows: [encodeRow(PUSH_DEVICES, header, row)] },
+        at
+          ? { type: "update", tab: PUSH_DEVICES.name, rowNumber: at, row: encoded }
+          : { type: "append", tab: PUSH_DEVICES.name, rows: [encoded] },
+        ...extra.map((rowNumber): WriteOp => ({ type: "update", tab: PUSH_DEVICES.name, rowNumber, row: encoded.map(() => "") })),
       ]);
     });
   }
 
   /** Forgets devices (turned off, or gone at the push service). Rows are blanked in place. */
   async removePushDevices(ids: string[], onlyUser?: string): Promise<void> {
-    if (!ids.length) return;
+    if (ids.length) await this.blankPushDevices((d) => ids.includes(d.id) && (!onlyUser || d.userId === onlyUser));
+  }
+
+  /** Forgets every device of an account, when its sessions end. */
+  async forgetUserDevices(userId: string): Promise<void> {
+    await this.blankPushDevices((d) => d.userId === userId);
+  }
+
+  private async blankPushDevices(match: (d: PushDevice) => boolean): Promise<void> {
     await withLock(`${this.ns}:push`, async () => {
       const snap = await this.snapshot(true);
       const width = Math.max(headerOf(PUSH_DEVICES).length, (snap.headers[PUSH_DEVICES.name] ?? []).length);
       const ops: WriteOp[] = snap.pushDevices
-        .filter((d) => ids.includes(d.item.id) && (!onlyUser || d.item.userId === onlyUser))
+        .filter((d) => match(d.item))
         .map((d) => ({ type: "update", tab: PUSH_DEVICES.name, rowNumber: d.rowNumber, row: Array.from({ length: width }, () => "") }));
       if (ops.length) await this.commit(ops);
     });

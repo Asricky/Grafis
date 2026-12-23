@@ -107,7 +107,22 @@ function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) 
   const [phone, setPhone] = useState(user.phone);
   const [blocked, setBlocked] = useState(user.status === "blocked");
   const [error, setError] = useState("");
+  const [approveError, setApproveError] = useState("");
   const self = user.id === me.id;
+  /** Someone who came in with Google may not have picked a division yet: the admin picks it above the approve button. */
+  const needsDivision = user.status === "pending" && !user.department;
+  const divisionField = (
+    <SelectField
+      label="Divisi"
+      value={department}
+      onChange={(e) => {
+        setDepartment(e.target.value);
+        setApproveError("");
+      }}
+      options={departments.map((d) => ({ value: d.name, label: d.name }))}
+      placeholder={needsDivision ? "Pilih divisi" : "Belum diatur"}
+    />
+  );
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,23 +160,25 @@ function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) 
   };
 
   const approve = async () => {
+    const division = user.department || department;
+    if (!division) return setApproveError("Akun ini belum punya divisi. Pilih divisinya dulu, lalu setujui.");
     const ok = await confirm({
       title: "Setujui akun ini?",
       body: (
         <>
-          <span className="font-semibold text-ink">{user.name || user.email}</span> bisa melihat request divisi {user.department || "yang dipilihnya"} dan jadwal semua divisi di kalender.
+          <span className="font-semibold text-ink">{user.name || user.email}</span> bisa melihat request divisi {division} dan jadwal semua divisi di kalender.
         </>
       ),
       confirmLabel: "Ya, setujui",
     });
     if (!ok) return;
-    setError("");
+    setApproveError("");
     try {
-      await update.mutateAsync({ id: user.id, version: user.version, status: "active" });
+      await update.mutateAsync({ id: user.id, version: user.version, status: "active", ...(user.department ? {} : { department: division }) });
       toast("Akun disetujui");
       onDone();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Belum tersimpan.");
+      setApproveError(err instanceof ApiError ? err.message : "Belum tersimpan.");
     }
   };
 
@@ -192,6 +209,12 @@ function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) 
       {user.status === "pending" && (
         <Notice tone="amber" title="Akun baru, menunggu persetujuan">
           <p>Sampai disetujui, akun ini hanya melihat layar tunggu. Setujui kalau kamu kenal orangnya dan divisinya benar.</p>
+          {needsDivision && <div className="mt-3">{divisionField}</div>}
+          {approveError && (
+            <p role="alert" className="mt-3 font-semibold">
+              {approveError}
+            </p>
+          )}
           <Button type="button" className="mt-3" icon={<UserCheck className="size-4" />} loading={update.isPending} onClick={() => void approve()}>
             Setujui akun
           </Button>
@@ -219,7 +242,7 @@ function UserEditor({ user, onDone }: { user: ListedUser; onDone: () => void }) 
           <MultiChips label="Divisi PIC" value={picDepartments} onChange={setPicDepartments} options={departments.map((d) => ({ value: d.name, label: d.name }))} />
         </FieldShell>
       )}
-      <SelectField label="Divisi" value={department} onChange={(e) => setDepartment(e.target.value)} options={departments.map((d) => ({ value: d.name, label: d.name }))} placeholder="Belum diatur" />
+      {!needsDivision && divisionField}
       <TextField label="Nomor WhatsApp" type="tel" inputMode="tel" optional value={phone} onChange={(e) => setPhone(e.target.value)} />
       <PasswordReset user={user} />
       {!self && <Toggle checked={blocked} onChange={setBlocked} label="Blokir akun" hint="Akun yang diblokir tidak bisa masuk atau mengirim request." />}

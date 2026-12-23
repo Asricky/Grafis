@@ -8,9 +8,10 @@ import { gridFromSheetsApi, parseContentMatrix, type GridSheet } from "../shared
 import { labelMonths, readMatrix, statusCanon } from "../shared/matrix";
 import type { RequestItem, User } from "../shared/types";
 import { runMatrixSync, syncNow, type MatrixApi } from "../server/services/matrixSync";
-import { importRows } from "../server/services/requests";
-import { MemoryBackend } from "../server/store/backends";
+import { importRows, patchRequest } from "../server/services/requests";
+import { MemoryBackend, SheetsBackend, cellRuns } from "../server/store/backends";
 import { Store } from "../server/store/store";
+import { HttpError } from "../server/util";
 
 const SID = "1MatrixTestSheet0000000000000000000000000";
 const URL_ = "https://dcmworkspace.pages.dev/api/matrix/run";
@@ -173,14 +174,15 @@ class FakeMatrix implements MatrixApi {
     };
   }
 
-  /** Only the column-by-column read the sync uses to find the used rows. */
+  /** Only the column-by-column reads the sync uses to find the used rows and to check them before writing. */
   async batchGet(_sid: string, ranges: string[], major = "ROWS"): Promise<Array<{ range: string; values?: unknown[][] }>> {
     if (major !== "COLUMNS") return [];
     return ranges.map((range) => {
-      const m = range.match(/^'(.+)'!A1:CZ(\d+)$/)!;
+      const m = range.match(/^'(.+)'!A(\d+):CZ(\d+)$/)!;
+      const from = Number(m[2]) - 1;
       const tab = this.tab(m[1]!.replace(/''/g, "'"));
       // Array.from fills the holes of the sparse fixture, which map() would skip.
-      const rows = Array.from({ length: Math.min(tab.rows.length, Number(m[2])) }, (_, i) => tab.rows[i]);
+      const rows = Array.from({ length: Math.max(0, Math.min(tab.rows.length, Number(m[3])) - from) }, (_, i) => tab.rows[from + i]);
       const width = Math.max(0, ...rows.map((r) => r?.length ?? 0));
       const columns: unknown[][] = [];
       for (let c = 0; c < width; c++) {
@@ -617,5 +619,129 @@ describe("Content Matrix sync", () => {
   it("refuses to run without a matrix link", async () => {
     await store.saveSetting("org", { ...DEFAULT_ORG, sheetUrl: "" }, "test");
     await expect(sync()).rejects.toThrow(/link Content Matrix/);
+  });
+});
+
+describe("a matrix or a request that changes while the sync runs", () => {
+  const TAB = "Request Design [CONTENT]";
+  beforeEach(async () => {
+    await setup();
+    await sync();
+  });
+  const insertRow = (title: string) => {
+    fake.tab(TAB).rows.splice(6, 0, line([title, "Hari Besar", "Ekraf", "Puja", null, "", "[IG] Story", d("2025-12-01"), d("2025-12-16"), "OnGoing"]));
+    fake.tab(TAB).rowCount++;
+  };
+  const insertAt = (row: number, title: string) => {
+    fake.tab(TAB).rows[row - 1] = line([title, "Hari Besar", "Ekraf", "Puja", null, "", "[IG] Story", d("2025-12-01"), d("2025-12-16"), "OnGoing"]);
+  };
+  /** Runs `change` right after each of the first `times` grid reads, as if someone typed just then. */
+  const afterGridRead = (times: number, change: (n: number) => void) => {
+    const get = fake.get.bind(fake);
+    let count = 0;
+    fake.get = async (sid, params) => {
+      const out = await get(sid, params);
+      if (!(params.get("fields") ?? "").includes("dataValidation") && count < times) change(++count);
+      return out;
+    };
+  };
+  const titles = () => fake.tab(TAB).rows.map((r) => r?.[0]?.v);
+  const statusOf = (title: string) => fake.tab(TAB).rows.find((r) => r?.[0]?.v === title)?.[COL["Status"]!]?.v;
+
+  it("empties the cancelled request's own row, not the one that slid into its place", async () => {
+    const poster = await byTitle("Poster Lomba");
+    await store.updateRequest(poster.id, null, (cur) => ({ next: { ...cur, status: "cancelled" } }));
+    afterGridRead(1, () => insertRow("Baris Baru"));
+    await sync();
+    expect(titles()).toContain("Rekap Kegiatan Bulanan");
+    expect(titles()).toContain("Live Report Kunjungan");
+    expect(titles()).not.toContain("Poster Lomba");
+    await sync();
+    expect((await byTitle("Rekap Kegiatan Bulanan")).status).toBe("done");
+  });
+
+  it("writes a new status to the right row after the rows shift", async () => {
+    const poster = await byTitle("Poster Lomba");
+    await store.updateRequest(poster.id, null, (cur) => ({ next: { ...cur, status: "done" } }));
+    afterGridRead(1, () => insertRow("Baris Baru"));
+    await sync();
+    expect(statusOf("Poster Lomba")).toBe("Done");
+    expect(statusOf("Live Report Kunjungan")).toBe("OnGoing");
+  });
+
+  it("writes nothing and says so when the matrix keeps changing", async () => {
+    const poster = await byTitle("Poster Lomba");
+    await store.updateRequest(poster.id, null, (cur) => ({ next: { ...cur, status: "done" } }));
+    const before = fake.writes();
+    afterGridRead(2, (i) => insertRow(`Baris ${i}`));
+    await expect(sync()).rejects.toThrow("sedang diedit");
+    expect(fake.writes()).toBe(before);
+    await sync();
+    expect(statusOf("Poster Lomba")).toBe("Done");
+  });
+
+  it("never reads past the end of a tab before adding a row there", async () => {
+    // Fill the block to the tab's last row, so the new request has to go one past it.
+    const end = fake.tab(TAB).rowCount;
+    // A failed run drops the cached row counts, which another test's tab may have left behind.
+    const read = fake.batchGet;
+    fake.batchGet = async () => Promise.reject(new HttpError(503, "uji"));
+    await expect(sync()).rejects.toThrow("uji");
+    fake.batchGet = read;
+    for (let row = 11; row <= end; row++) insertAt(row, `Isi ${row}`);
+    await sync();
+    await appRequest({ title: "Baris Setelah Ujung", submittedAt: "2025-12-05T03:00:00.000Z", publishDate: "2025-12-22" });
+    const batchGet = fake.batchGet.bind(fake);
+    fake.batchGet = async (sid, ranges, major) => {
+      for (const r of ranges) if (r.includes(TAB)) expect(Number(r.match(/!A(\d+)/)?.[1] ?? 1)).toBeLessThanOrEqual(end);
+      return batchGet(sid, ranges, major);
+    };
+    await sync();
+    expect(titles()[end]).toBe("Baris Setelah Ujung");
+  });
+
+  it("keeps an edit saved in the app while the sync writes, and columns added by hand", async () => {
+    const poster = await byTitle("Poster Lomba");
+    const backend = store.backend;
+    const grid = (await backend.read(["requests"])).requests!;
+    const width = grid[0]!.length;
+    await backend.write([{ type: "replace", tab: "requests", rows: grid.map((r, i) => [...Array.from({ length: width }, (_, c) => r[c] ?? ""), i ? "tangan" : "catatan_tangan"]) }]);
+    await store.snapshot(true);
+    fake.set(TAB, 9, COL["Status"]!, t("OnGoing"));
+    const write = backend.write.bind(backend);
+    backend.write = async (ops) => {
+      if (ops.some((o) => o.tab === "requests")) {
+        backend.write = write;
+        await store.updateRequest(poster.id, null, (cur) => ({ next: { ...cur, notes: "Catatan penting" } }));
+      }
+      return write(ops);
+    };
+    await sync();
+    backend.write = write;
+    expect(await byTitle("Poster Lomba")).toMatchObject({ notes: "Catatan penting", status: "in_progress" });
+    const after = (await backend.read(["requests"])).requests!;
+    expect(after.slice(1).every((r) => r[width] === "tangan")).toBe(true);
+  });
+
+  it("lets an admin assign an imported request that has no brief", async () => {
+    const poster = await byTitle("Poster Lomba");
+    expect(poster.briefUrl).toBe("");
+    expect((await patchRequest(store, admin, poster.id, { version: poster.version, designerId: admin.id })).designerId).toBe(admin.id);
+  });
+});
+
+describe("partial row writes", () => {
+  it("joins neighbouring cells and leaves the others out", async () => {
+    expect(cellRuns([[4, "e"], [1, "b"], [2, null], [7, 3]])).toEqual([{ col: 1, row: ["b", null] }, { col: 4, row: ["e"] }, { col: 7, row: [3] }]);
+    const sent: unknown[] = [];
+    const api = {
+      meta: async () => ({ sheets: [{ properties: { sheetId: 5, title: "requests" } }] }),
+      batchUpdate: async (_: string, r: unknown[]) => void sent.push(...r),
+    } as unknown as ConstructorParameters<typeof SheetsBackend>[0];
+    await new SheetsBackend(api, "sid").write([{ type: "cells", tab: "requests", rowNumber: 3, cells: [[1, "b"], [2, ""], [6, 9]] }]);
+    expect(sent).toEqual([
+      { updateCells: { start: { sheetId: 5, rowIndex: 2, columnIndex: 1 }, rows: [{ values: [{ userEnteredValue: { stringValue: "b" } }, {}] }], fields: "userEnteredValue" } },
+      { updateCells: { start: { sheetId: 5, rowIndex: 2, columnIndex: 6 }, rows: [{ values: [{ userEnteredValue: { numberValue: 9 } }] }], fields: "userEnteredValue" } },
+    ]);
   });
 });

@@ -37,9 +37,9 @@ import { SheetsApi } from "./google/sheetsApi";
 import { addComment, canView, createRequest, importRows, patchRequest, runAction, summarize, toPublicUser } from "./services/requests";
 import { SYNC_KEY, autoSync, readSyncState, syncNow, type SyncSettings } from "./services/matrixSync";
 import { limiter } from "./limits";
-import { canSeePhoto, checkNewPhotos, cleanPhotoName, photoKey, previewKey } from "./photos";
+import { canSeePhoto, checkNewPhotos, cleanPhotoName, photoKey, previewKey, wellFormed } from "./photos";
 import { approvedMessages, commentMessages, deliver, pendingAccountMessages, requestMessages, sendDailyReminders, vapidKeys, type PushMessage } from "./push/notify";
-import { b64urlToBytes, isPushEndpoint, sendPush } from "./push/webpush";
+import { isPushEndpoint, sendPush, validPushKeys } from "./push/webpush";
 import { hashPassword, nameKey, temporaryPassword, verifyPassword } from "./password";
 import { COOKIE, clearCookieHeader, cookieHeader, createSession, needsRefresh, readSession, sessionSecret } from "./session";
 import { PROKER_BASE, dcmAdmin, registerProkerRoutes } from "./proker";
@@ -220,9 +220,15 @@ async function startSession(c: C, user: User) {
   c.header("set-cookie", cookieHeader(token, secure(c)), { append: true });
 }
 
-/** Ends every session of an account by raising its epoch. Returns the saved row. */
-function endSessions(store: Store, id: string): Promise<User> {
-  return store.updateUser(id, null, (cur) => ({ next: { ...cur, sessionEpoch: (cur.sessionEpoch || 0) + 1 } }));
+/**
+ * Ends every session of an account by raising its epoch, and forgets its notification devices: a
+ * phone that is signed out must not keep showing request news. The app registers a device again
+ * the next time it opens signed in. Returns the saved row.
+ */
+async function endSessions(store: Store, id: string): Promise<User> {
+  const user = await store.updateUser(id, null, (cur) => ({ next: { ...cur, sessionEpoch: (cur.sessionEpoch || 0) + 1 } }));
+  await store.forgetUserDevices(id);
+  return user;
 }
 
 async function currentUser(c: C): Promise<User | null> {
@@ -553,10 +559,13 @@ app.get("/bootstrap", async (c) => {
     needsPassword: !(await hasPassword(store, me.id, snap)),
     departments: snap.departments.filter((d) => d.active || me.role === "admin"),
     programs: snap.programs.filter((p) => p.active || me.role === "admin"),
-    team: snap.users
-      .map((u) => u.item)
-      .filter((u) => u.role === "admin" && u.status === "active")
-      .map((u) => toPublicUser(u, true)),
+    // Anyone can sign up, so the team's names and phone numbers wait for an admin's approval.
+    team: awaitingApproval(me)
+      ? []
+      : snap.users
+          .map((u) => u.item)
+          .filter((u) => u.role === "admin" && u.status === "active")
+          .map((u) => toPublicUser(u, true)),
     settings: visibleSettings(snap.settings, me),
     store: c.get("store").kind,
     today: todayWIB(),
@@ -594,7 +603,8 @@ app.patch("/me", async (c) => {
     if ((nameKey(input.name) !== nameKey(cur.name) || needsProfile(cur)) && nameTaken(ctx.snapshot, input.name, cur.id)) {
       throw new HttpError(409, NAME_TAKEN, { fields: { name: NAME_TAKEN } });
     }
-    return { next: { ...cur, name: input.name, department, phone: phone ?? "" } };
+    // `me` may be a moment old. An admin's move saved since then stands: this form can't undo it.
+    return { next: { ...cur, name: input.name, department: cur.role === "admin" ? department : cur.department || department, phone: phone ?? "" } };
   });
   // A Google account names its division here, after sign-in: that is when it is ready for approval.
   if (saved.status === "pending" && !me.department && saved.department) notify(c, store, (s) => pendingAccountMessages(saved, usersOf(s)));
@@ -696,8 +706,7 @@ app.post("/push/devices", async (c) => {
   if (!vapidKeys(c.env)) throw new HttpError(503, "Notifikasi belum disiapkan di server.");
   const input = await body(c, pushDeviceSchema);
   if (!isPushEndpoint(input.endpoint)) throw new HttpError(400, "Browser ini memakai layanan notifikasi yang belum didukung.");
-  const p256dh = b64urlToBytes(input.keys.p256dh);
-  if (p256dh.length !== 65 || p256dh[0] !== 4 || b64urlToBytes(input.keys.auth).length !== 16) throw new HttpError(400, "Kunci notifikasi tidak valid.");
+  if (!(await validPushKeys(input.keys))) throw new HttpError(400, "Kunci notifikasi tidak valid.");
   await c.get("store").savePushDevice({
     id: await deviceId(input.endpoint),
     userId: c.get("me").id,
@@ -771,7 +780,7 @@ app.get("/photos/:id", async (c) => {
   if (!head || !canSeePhoto(id, head.customMetadata?.owner, me, await c.get("store").snapshot())) throw missing;
   const obj = (c.req.query("v") === "preview" ? await bucket.get(previewKey(id)) : null) ?? (await bucket.get(photoKey(id)));
   if (!obj) throw missing;
-  const name = head.customMetadata?.name || "foto";
+  const name = wellFormed(head.customMetadata?.name ?? "") || "foto";
   const headers = new Headers({
     "content-type": obj.httpMetadata?.contentType ?? "application/octet-stream",
     "content-length": String(obj.size),
@@ -856,6 +865,7 @@ app.get("/users", async (c) => {
 
 app.post("/users", async (c) => {
   const input = await body(c, inviteSchema);
+  if (input.role === "requester" && !input.department) throw new HttpError(400, "Pilih divisinya dulu.", { fields: { department: "Pilih divisinya dulu." } });
   const user = await c.get("store").createUser({
     email: input.email,
     name: input.name,
@@ -868,6 +878,8 @@ app.post("/users", async (c) => {
     picDepartments: input.role === "admin" ? input.picDepartments : [],
     lastLoginAt: "",
     sessionEpoch: 0,
+  }, (fresh) => {
+    if (nameTaken(fresh, input.name)) throw new HttpError(409, NAME_TAKEN, { fields: { name: NAME_TAKEN } });
   });
   return c.json({ item: user }, 201);
 });
@@ -877,9 +889,9 @@ app.patch("/users/:id", async (c) => {
   const input = await body(c, userUpdateSchema);
   const id = c.req.param("id");
   const store = c.get("store");
-  let wasPending = false;
+  let before: User | null = null;
   const saved = await store.updateUser(id, input.version, (cur, { snapshot }) => {
-    wasPending = cur.status === "pending";
+    before = cur;
     if (cur.id === me.id && (input.role === "requester" || input.status === "blocked")) {
       throw new HttpError(400, "Kamu tidak bisa menurunkan atau memblokir akunmu sendiri.");
     }
@@ -897,6 +909,12 @@ app.patch("/users/:id", async (c) => {
     const role = input.role ?? cur.role;
     // Making someone an admin approves them too.
     const status = input.status ?? (role === "admin" && cur.status === "pending" ? "active" : cur.status);
+    const department = input.department ?? cur.department;
+    // The division decides whose requests a PJ reads, so it is known before the account opens.
+    if (role !== "admin" && status === "active" && cur.status !== "active" && !department) {
+      const msg = "Akun ini belum punya divisi. Pilih divisinya dulu, lalu setujui.";
+      throw new HttpError(400, msg, { fields: { department: msg } });
+    }
     return {
       next: {
         ...cur,
@@ -905,14 +923,24 @@ app.patch("/users/:id", async (c) => {
         status,
         // A block also ends the sessions that are open now, so unblocking later doesn't revive them.
         sessionEpoch: status === "blocked" && cur.status !== "blocked" ? (cur.sessionEpoch || 0) + 1 : cur.sessionEpoch || 0,
-        department: input.department ?? cur.department,
+        department,
         phone,
         teamRoles: role === "admin" ? (input.teamRoles ?? cur.teamRoles) : [],
         picDepartments: role === "admin" ? (input.picDepartments ?? cur.picDepartments) : [],
       },
     };
   });
-  if (wasPending && saved.status === "active") notify(c, store, () => approvedMessages(saved, me));
+  const was = before as User | null;
+  const isActiveAdmin = (u: User) => u.role === "admin" && u.status === "active";
+  // The check above can't see a demotion saved at the same moment, such as two admins demoting
+  // each other. Look again after the write, and undo this one if it left the app without an admin.
+  if (was && isActiveAdmin(was) && !isActiveAdmin(saved) && !usersOf(await store.snapshot(true)).some(isActiveAdmin)) {
+    const { role, status, teamRoles, picDepartments } = was;
+    await store.updateUser(id, null, (cur) => ({ next: { ...cur, role, status, teamRoles, picDepartments } }));
+    throw new HttpError(409, "Minimal harus ada satu admin aktif, jadi perubahan ini dibatalkan. Muat ulang lalu coba lagi.", { code: "conflict" });
+  }
+  if (saved.status === "blocked" && was?.status !== "blocked") await store.forgetUserDevices(id);
+  if (was?.status === "pending" && saved.status === "active") notify(c, store, () => approvedMessages(saved, me));
   return c.json({ item: saved });
 });
 

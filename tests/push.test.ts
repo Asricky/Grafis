@@ -2,8 +2,10 @@
 // recipients follow the request's people, and the device routes guard what they store.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { app } from "../server/app";
+import { getStore } from "../server/store";
+import { MAX_PUSH_DEVICES } from "../server/store/store";
 import { commentMessages, picsFor, reminderMessages, requestMessages } from "../server/push/notify";
-import { b64urlToBytes, bytesToB64url, concat, encryptPayload, hkdf, isPushEndpoint, sendPush, vapidAuthorization, type VapidKeys } from "../server/push/webpush";
+import { b64urlToBytes, bytesToB64url, concat, encryptPayload, hkdf, isPushEndpoint, sendPush, validPushKeys, vapidAuthorization, type VapidKeys } from "../server/push/webpush";
 import type { RequestItem, User } from "../shared/types";
 
 const enc = new TextEncoder();
@@ -244,6 +246,26 @@ describe("who hears about what", () => {
   });
 });
 
+describe("people who left the team", () => {
+  const demoted = user("dina", { role: "requester", department: "Risdik" });
+  const everyone = [...users, demoted];
+
+  it("stops telling a demoted designer, and tells the division's PIC instead", () => {
+    const r = req({ status: "in_progress", designerId: demoted.id });
+    expect(commentMessages(r, pj, "Logo versi putih", everyone).flatMap((m) => m.userIds)).toEqual([picEkraf.id]);
+    expect(who(requestMessages(req({ status: "in_review", designerId: demoted.id }), r, pj, everyone, "Warna"))).toEqual([["Revisi diminta", [picEkraf.id]]]);
+  });
+
+  it("does not go silent when the PIC was deleted or blocked", () => {
+    for (const picId of ["sudah-dihapus", blocked.id]) {
+      expect(commentMessages(req({ picId }), pj, "Halo", everyone)[0]!.userIds).toEqual([picEkraf.id]);
+      expect(who(requestMessages(req({ picId, status: "needs_brief" }), req({ picId }), pj, everyone))).toEqual([["Brief sudah dilengkapi", [picEkraf.id]]]);
+      const waiting = req({ picId, statusAt: "2026-12-01T03:00:00.000Z" });
+      expect(reminderMessages([waiting], everyone, "2026-12-15", 3).map((m) => m.userIds)).toEqual([[picEkraf.id]]);
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Device routes
 
@@ -298,6 +320,77 @@ describe("device routes", async () => {
     expect((await call("POST", "/push/test", { endpoint: device.endpoint })).status).toBe(410);
     expect((await call("POST", "/push/test", { endpoint: device.endpoint })).status).toBe(404);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("devices of an account", async () => {
+  const keys = await newVapid();
+  const env = { SESSION_SECRET: "device-test-secret-".padEnd(40, "x"), DEV_LOGIN: "1", VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey };
+  const URL_ = "http://localhost:8788/api";
+  const browser = await newBrowser();
+  const as = () => {
+    let cookie = "";
+    return async (method: string, path: string, body?: unknown) => {
+      const res = await app.fetch(
+        new Request(URL_ + path, {
+          method,
+          headers: { origin: "http://localhost:8788", "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+        env,
+      );
+      const token = res.headers.get("set-cookie")?.match(/dcm_session=([^;]*)/)?.[1];
+      if (token !== undefined) cookie = token ? `dcm_session=${token}` : "";
+      return { status: res.status, data: await res.json().catch(() => null) };
+    };
+  };
+  const device = (name: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, keys: { p256dh: browser.p256dh, auth: browser.auth }, device: "Android" });
+  const endpoints = async (userId: string) =>
+    (await (await getStore(env, URL_)).snapshot(true)).pushDevices.filter((d) => d.item.userId === userId).map((d) => d.item.endpoint.split("/").pop());
+  const admin = as();
+  await admin("POST", "/auth/dev", { email: "admin.hp@dcm.test", role: "admin", name: "Admin HP" });
+
+  it("forgets them all when the sessions end: logout, admin reset, password change, block", async () => {
+    const phone = as();
+    const me = (await phone("POST", "/auth/dev", { email: "hp@dcm.test", name: "PJ HP" })).data.me;
+    const signInAgain = async () => {
+      await phone("POST", "/auth/dev", { email: "hp@dcm.test" });
+      for (const name of ["hp-lama", "laptop"]) expect((await phone("POST", "/push/devices", device(name))).status).toBe(200);
+      expect(await endpoints(me.id)).toHaveLength(2);
+    };
+    await signInAgain();
+    await phone("POST", "/auth/logout", {});
+    expect(await endpoints(me.id)).toEqual([]);
+    await signInAgain();
+    expect((await admin("POST", `/users/${me.id}/password`, {})).status).toBe(200);
+    expect(await endpoints(me.id)).toEqual([]);
+    expect((await phone("POST", "/push/devices", device("hp-lama"))).status).toBe(401);
+    const other = (await admin("GET", "/users")).data.items.find((u: { id: string }) => u.id === me.id);
+    await signInAgain();
+    const current = (await admin("GET", "/users")).data.items.find((u: { id: string }) => u.id === me.id) ?? other;
+    expect((await admin("PATCH", `/users/${me.id}`, { version: current.version, status: "blocked" })).status).toBe(200);
+    expect(await endpoints(me.id)).toEqual([]);
+  });
+
+  it("keeps the newest few per account", async () => {
+    const many = as();
+    const me = (await many("POST", "/auth/dev", { email: "banyak@dcm.test", name: "PJ Banyak" })).data.me;
+    for (let i = 0; i < MAX_PUSH_DEVICES + 5; i++) {
+      expect((await many("POST", "/push/devices", device(`hp-${i}`))).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    const left = await endpoints(me.id);
+    expect(left).toHaveLength(MAX_PUSH_DEVICES);
+    expect(left).toContain(`hp-${MAX_PUSH_DEVICES + 4}`);
+    expect(left).not.toContain("hp-0");
+  });
+
+  it("refuses keys that are not a point on the curve", async () => {
+    const off = new Uint8Array(65).fill(7);
+    off[0] = 4;
+    expect(await validPushKeys({ p256dh: bytesToB64url(off), auth: browser.auth })).toBe(false);
+    expect(await validPushKeys(browser)).toBe(true);
+    expect((await admin("POST", "/push/devices", { ...device("rusak"), keys: { p256dh: bytesToB64url(off), auth: browser.auth } })).status).toBe(400);
   });
 });
 

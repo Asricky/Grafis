@@ -335,3 +335,89 @@ describe("request bodies", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 });
+
+describe("found in the second security review", () => {
+  const boss = new Client();
+  const list = async () => (await boss.call("GET", "/users")).data.items as Json[];
+  const find = async (name: string) => (await list()).find((u) => u.name === name);
+  /** Slows the store down, so two requests really overlap. */
+  const slowly = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const backend = (await getStore(env, LOCAL)).backend;
+    const { readRow, write } = backend;
+    const nap = () => new Promise((r) => setTimeout(r, 30));
+    backend.readRow = async (...a) => {
+      const row = await readRow.apply(backend, a);
+      await nap();
+      return row;
+    };
+    backend.write = async (ops) => {
+      await nap();
+      return write.apply(backend, [ops]);
+    };
+    try {
+      return await fn();
+    } finally {
+      backend.readRow = readRow;
+      backend.write = write;
+    }
+  };
+
+  it("hides the team's names and phone numbers until the account is approved", async () => {
+    await boss.login("bos@dcm.test", "admin", "Bos Keamanan");
+    await boss.call("PATCH", "/me", { name: "Bos Keamanan", department: "DCM", phone: "0800 0000 0000" });
+    const stranger = new Client();
+    await stranger.signup("Penasaran Uji", "Risdik");
+    expect((await stranger.call("GET", "/bootstrap")).data.team).toEqual([]);
+    const u = await find("Penasaran Uji");
+    expect((await boss.call("PATCH", `/users/${u.id}`, { version: u.version, status: "active" })).status).toBe(200);
+    expect((await stranger.call("GET", "/bootstrap")).data.team.some((t: Json) => t.name === "Bos Keamanan" && t.phone)).toBe(true);
+  });
+
+  it("asks for a division before an account is approved or added", async () => {
+    const store = await getStore(env, LOCAL);
+    const fresh = await store.findOrCreateUser("google.uji@dcm.test", () => ({
+      email: "google.uji@dcm.test", name: "Akun Google Uji", role: "requester", status: "pending", sessionEpoch: 0,
+      department: "", phone: "", avatarUrl: "", teamRoles: [], picDepartments: [], lastLoginAt: "",
+    }));
+    expect((await boss.call("PATCH", `/users/${fresh.id}`, { version: fresh.version, status: "active" })).status).toBe(400);
+    const ok = await boss.call("PATCH", `/users/${fresh.id}`, { version: fresh.version, status: "active", department: "Ekraf" });
+    expect(ok.data.item).toMatchObject({ status: "active", department: "Ekraf" });
+    expect((await boss.call("POST", "/users", { email: "tanpa@dcm.test", name: "Tanpa Divisi", role: "requester", department: "" })).status).toBe(400);
+  });
+
+  it("refuses to add an account under a name in use", async () => {
+    const res = await boss.call("POST", "/users", { email: "kembar@dcm.test", name: "bos  keamanan", role: "requester", department: "Ekraf" });
+    expect(res.status).toBe(409);
+  });
+
+  it("keeps an admin's division change when the PJ saves their profile at the same moment", async () => {
+    const pj = new Client();
+    await pj.login("pindah@dcm.test", undefined, "PJ Pindah");
+    const me = (await pj.call("PATCH", "/me", { name: "PJ Pindah", department: "Ekraf", phone: "" })).data.me;
+    const [move, save] = await slowly(async () => {
+      const first = boss.call("PATCH", `/users/${me.id}`, { version: me.version, department: "Risdik" });
+      await new Promise((r) => setTimeout(r, 5));
+      return Promise.all([first, pj.call("PATCH", "/me", { name: "PJ Pindah", department: "Ekraf", phone: "0800 0000 0000" })]);
+    });
+    expect([move.status, save.status]).toEqual([200, 200]);
+    expect((await find("PJ Pindah")).department).toBe("Risdik");
+  });
+
+  it("keeps an admin when the last two demote or delete each other at once", async () => {
+    const store = await getStore(env, LOCAL);
+    const activeAdmins = async () => (await store.snapshot(true)).users.filter((u) => u.item.role === "admin" && u.item.status === "active");
+    for (const kind of ["demote", "delete"] as const) {
+      const [x, y] = [new Client(), new Client()];
+      const a = (await x.login(`x.${kind}@dcm.test`, "admin", `Admin X ${kind}`)).data.me;
+      const b = (await y.login(`y.${kind}@dcm.test`, "admin", `Admin Y ${kind}`)).data.me;
+      for (const u of await activeAdmins()) if (![a.id, b.id].includes(u.item.id)) await store.updateUser(u.item.id, null, (cur) => ({ next: { ...cur, status: "blocked" } }));
+      const hit = (who: Client, target: Json) =>
+        kind === "demote"
+          ? who.call("PATCH", `/users/${target.id}`, { version: target.version, role: "requester" })
+          : who.call("DELETE", `/users/${target.id}`, { version: target.version });
+      const results = await slowly(() => Promise.all([hit(x, b), hit(y, a)]));
+      expect(results.some((r) => r.status !== 200), kind).toBe(true);
+      expect((await activeAdmins()).length, kind).toBeGreaterThanOrEqual(1);
+    }
+  });
+});

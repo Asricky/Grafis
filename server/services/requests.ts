@@ -241,8 +241,11 @@ export async function patchRequest(store: Store, me: User, id: string, patch: Re
     next.slides = cleanSlides(next.slides);
     next.slidesCount = slidesCountFor(next.format, next.slides, next.slidesCount);
 
-    const parsed = requestFields.superRefine(briefRules).safeParse(Object.fromEntries(REQUESTER_FIELDS.map((k) => [k, next[k]])));
-    if (!parsed.success) throw new HttpError(400, "Periksa lagi isian request.", { fields: fieldErrors(parsed.error) });
+    // Only when the brief itself changes: an imported request without one can still get a designer or a status.
+    if (changed.length) {
+      const parsed = requestFields.superRefine(briefRules).safeParse(Object.fromEntries(REQUESTER_FIELDS.map((k) => [k, next[k]])));
+      if (!parsed.success) throw new HttpError(400, "Periksa lagi isian request.", { fields: fieldErrors(parsed.error) });
+    }
 
     const acts: Activity[] = [];
     if (changed.some((c) => ["tanggal tayang", "format", "isi slide", "jumlah slide", "layanan"].includes(c))) {

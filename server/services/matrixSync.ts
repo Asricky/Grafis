@@ -40,15 +40,49 @@ const metaCache = new Map<string, { at: number; meta: Meta }>();
 
 const maxRows = (rows: number) => Math.min(Math.max(rows, 1), 1500);
 
-/** Where each tab's used rows end (see lastUsedRow). A tab the read leaves out is read in full. */
-async function usedRows(api: MatrixApi, sid: string, tabs: Meta["tabs"]): Promise<Map<string, number>> {
+/** Each tab column by column, as read before the grid. */
+type TabColumns = Map<string, unknown[][]>;
+
+/**
+ * Where each tab's used rows end (see lastUsedRow), and the values that say so. A tab the read
+ * leaves out is read in full.
+ */
+async function usedRows(api: MatrixApi, sid: string, tabs: Meta["tabs"]): Promise<{ used: Map<string, number>; columns: TabColumns }> {
   const got = await api.batchGet(sid, tabs.map((t) => a1(t.title, `A1:CZ${maxRows(t.rows)}`)), "COLUMNS");
-  const out = new Map<string, number>();
+  const used = new Map<string, number>();
+  const columns: TabColumns = new Map();
   tabs.forEach((t, i) => {
     const range = got[i];
-    if (range) out.set(t.title, range.values ? Math.min(lastUsedRow(t.title, range.values), maxRows(t.rows)) : 1);
+    if (range) columns.set(t.title, range.values ?? []);
+    if (range) used.set(t.title, range.values ? Math.min(lastUsedRow(t.title, range.values), maxRows(t.rows)) : 1);
   });
-  return out;
+  return { used, columns };
+}
+
+/** One row of a column-by-column read, without its empty end, so two reads compare. */
+function rowText(columns: unknown[][], index: number): string {
+  const row = columns.map((c) => c[index] ?? "");
+  while (row.length && row[row.length - 1] === "") row.pop();
+  return JSON.stringify(row);
+}
+
+/**
+ * Whether a row the sync is about to write holds something else than when it was read. Writes go to
+ * row numbers, so a row someone inserted, deleted or sorted in between would send them to another
+ * request's row. Reads only the rows between the first and the last write of each tab.
+ */
+async function rowsMoved(api: MatrixApi, sid: string, meta: Meta, writes: CellWrite[], before: TabColumns): Promise<boolean> {
+  const rows = new Map<string, Set<number>>();
+  // A new row past the tab's end isn't there to read: Google refuses a range that starts outside the grid.
+  const last = new Map(meta.tabs.map((t) => [t.title, t.rows]));
+  for (const w of writes) if (before.has(w.tab) && w.row <= (last.get(w.tab) ?? 0)) rows.set(w.tab, (rows.get(w.tab) ?? new Set()).add(w.row));
+  if (!rows.size) return false;
+  const spans = [...rows].map(([tab, set]) => ({ tab, set, from: Math.min(...set), to: Math.max(...set) }));
+  const got = await api.batchGet(sid, spans.map((s) => a1(s.tab, `A${s.from}:CZ${s.to}`)), "COLUMNS");
+  return spans.some((s, i) => {
+    const now = got[i]?.values ?? [];
+    return [...s.set].some((row) => rowText(now, row - s.from) !== rowText(before.get(s.tab)!, row - 1));
+  });
 }
 const optionCache = new Map<string, { at: number; key: string; options: Record<string, MatrixOptions> }>();
 
@@ -188,7 +222,7 @@ export interface RunOptions {
   actor: string;
 }
 
-export async function runMatrixSync(api: MatrixApi, store: Store, url: string, opts: RunOptions): Promise<SyncStatus> {
+export async function runMatrixSync(api: MatrixApi, store: Store, url: string, opts: RunOptions, retry = false): Promise<SyncStatus> {
   const snap = await store.snapshot("recent");
   const sid = spreadsheetIdFrom(snap.settings.org.sheetUrl ?? "");
   if (!sid) throw new HttpError(400, "Isi link Content Matrix di Pengaturan dulu.");
@@ -207,7 +241,7 @@ export async function runMatrixSync(api: MatrixApi, store: Store, url: string, o
     status.title = meta.title;
     const tabs = meta.tabs.filter((t) => isImportTab(t.title));
     if (!tabs.length) throw new HttpError(400, "Tab Request Design tidak ditemukan di Content Matrix.");
-    const used = await usedRows(api, sid, tabs);
+    const { used, columns } = await usedRows(api, sid, tabs);
     const params = new URLSearchParams({ fields: GRID_FIELDS });
     for (const t of tabs) params.append("ranges", a1(t.title, `A1:CZ${used.get(t.title) ?? maxRows(t.rows)}`));
     const sheets = gridFromSheetsApi(await api.get(sid, params));
@@ -274,6 +308,12 @@ export async function runMatrixSync(api: MatrixApi, store: Store, url: string, o
       }
       const writes = writeRequests(meta, plan.writes);
       if (writes.length) {
+        if (await rowsMoved(api, sid, meta, plan.writes, columns)) {
+          // Nothing is written yet, here or in the app. Read it all again once, then leave it to the next run.
+          metaCache.delete(sid);
+          if (!retry) return await runMatrixSync(api, store, url, opts, true);
+          throw new HttpError(409, "Content Matrix sedang diedit, jadi sinkron ditunda. Coba lagi sebentar lagi.");
+        }
         await api.batchUpdate(sid, writes);
         if (writes.some((w) => "appendDimension" in (w as object))) metaCache.delete(sid);
       }

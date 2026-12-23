@@ -3,7 +3,7 @@ import type { Action } from "../../shared/workflow";
 import type { ActionInput, ImportRow, ProfileInput, RequestInput, RequestPatch } from "../../shared/schemas";
 import type { Activity, ActivityFeedItem, AppConfig, AppSettings, Bootstrap, CalendarItem, Department, Program, RequestItem, User } from "../../shared/types";
 import { api } from "./api";
-import { forgetPushDevice } from "./push";
+import { forgetPushDevice, syncPush } from "./push";
 
 export const keys = {
   config: ["config"] as const,
@@ -152,6 +152,8 @@ export function useChangePassword() {
     mutationFn: (input: { current?: string; next: string }) => api<{ ok: true }>("/me/password", { body: input }),
     onSuccess: () => {
       qc.setQueryData(keys.password, { hasPassword: true });
+      // The server signed the other devices out and forgot every one; this one stays in and signs up again.
+      void syncPush(qc.getQueryData<AppConfig>(keys.config)?.pushKey ?? "");
       qc.setQueryData<Bootstrap | undefined>(keys.bootstrap, (old) => (old ? { ...old, needsPassword: false } : old));
     },
   });

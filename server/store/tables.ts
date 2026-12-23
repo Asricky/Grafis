@@ -365,6 +365,16 @@ export function encodeRow<T>(def: TableDef<T>, header: string[], item: T, existi
   return header.map((h, i) => (values.has(h) ? values.get(h)! : (existing[i] ?? null)));
 }
 
+/** The cells of some of an item's fields, for a write that leaves the rest of the row alone. */
+export function encodeCells<T>(def: TableDef<T>, header: string[], item: T, keys: Array<keyof T>): Array<[number, Cell]> {
+  const out: Array<[number, Cell]> = [];
+  for (const [key, column, type] of def.cols) {
+    const col = header.indexOf(column);
+    if (col >= 0 && keys.includes(key as keyof T)) out.push([col, encodeCell((item as Record<string, unknown>)[key], type)]);
+  }
+  return out;
+}
+
 export interface Located<T> {
   item: T;
   rowNumber: number;
