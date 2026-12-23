@@ -299,12 +299,14 @@ function checkTask(t: Partial<TaskShape>, ctx: z.RefinementCtx) {
 export const prokerTaskInputSchema = taskFields.superRefine(checkTask);
 export type ProkerTaskInput = z.infer<typeof prokerTaskInputSchema>;
 
-/** An edit names the version the admin saw, so a change made meanwhile is never lost unseen. */
+/**
+ * An edit names the version the admin saw, so a change made meanwhile is never lost unseen. Rules
+ * across fields wait for the merged task: PIC 3 alone is fine when the stored task has a PIC 2.
+ */
 export const prokerTaskPatchSchema = z
   .object(taskShape)
   .partial()
-  .extend({ version: z.number().int().min(0) })
-  .superRefine(checkTask);
+  .extend({ version: z.number().int().min(0) });
 export type ProkerTaskPatch = z.infer<typeof prokerTaskPatchSchema>;
 
 export const prokerVersionSchema = z.object({ version: z.number().int().min(0) });

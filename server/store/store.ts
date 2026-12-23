@@ -65,6 +65,8 @@ const TABS_OF: Record<GridKey, string[]> = { core: CORE_TABS, activity: [ACTIVIT
 /** Tracker tabs, read on their own. Server only: routes send views of it, never the whole thing. */
 export interface TrackerSnapshot {
   tasks: Located<ProkerTask>[];
+  /** The task tab as read, header first, so an edit can keep cells of columns the app does not know. */
+  taskRows: Row[];
   categories: ProkerCategory[];
   members: Located<ProkerMember>[];
   drive: ProkerDriveEntry[];
@@ -667,6 +669,7 @@ export class Store {
     const g = await this.grids("tracker", fresh);
     return {
       tasks: decodeTable(PROKER_TASKS, g[PROKER_TASKS.name]).map((l) => ({ ...l, item: cleanTask(l.item) })),
+      taskRows: g[PROKER_TASKS.name] ?? [],
       // Two first runs at once can both seed; the copies share ids, so keep the first.
       categories: decodeTable(PROKER_CATEGORIES, g[PROKER_CATEGORIES.name])
         .map((c) => c.item)
@@ -715,6 +718,7 @@ export class Store {
   /**
    * Read-check-write on one task, like `mutate` for requests: a fresh read under the lock, the
    * version the admin saw must still be the stored one, and the saved row carries version + 1.
+   * When `fn` hands back the current task, nothing changed and nothing is written.
    */
   async updateProkerTask(
     id: string,
@@ -729,10 +733,11 @@ export class Store {
         throw new HttpError(409, "Task ini baru saja diubah admin lain. Muat ulang lalu coba lagi.", { code: "conflict" });
       }
       const { next, history = [] } = fn(located.item, snap);
+      if (next === located.item) return located.item;
       const saved: ProkerTask = { ...next, id, version: located.item.version + 1, updatedAt: nowIso() };
       const header = this.trackerHeader(snap, PROKER_TASKS as TableDef<unknown>);
       await this.commit([
-        { type: "update", tab: PROKER_TASKS.name, rowNumber: located.rowNumber, row: encodeRow(PROKER_TASKS, header, saved) },
+        { type: "update", tab: PROKER_TASKS.name, rowNumber: located.rowNumber, row: encodeRow(PROKER_TASKS, header, saved, snap.taskRows[located.rowNumber - 1]) },
         ...this.historyOps(snap, history),
       ]);
       return saved;

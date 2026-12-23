@@ -93,6 +93,16 @@ function fieldError(field: string, message: string): never {
   throw new HttpError(400, message, { fields: { [field]: message } });
 }
 
+/** A completion date the admin types can't lie ahead of today (WIB). */
+function checkCompleted(task: ProkerTask, today: string, before?: ProkerTask) {
+  if (task.completedDate > today && task.completedDate !== before?.completedDate) fieldError("completedDate", "Tanggal selesai tidak boleh setelah hari ini.");
+}
+
+/** Keeps an id the list already has, once; new rows and repeats get their own. */
+function idKeeper(known: Set<string>): (id: string) => string {
+  return (id) => (id && known.delete(id) ? id : newId());
+}
+
 function checkMerged(task: ProkerTask) {
   const errors = prokerTaskErrors(task);
   const first = Object.entries(errors)[0];
@@ -170,6 +180,7 @@ export function registerProkerRoutes(app: Hono<AppEnv>, body: BodyReader) {
       };
       checkCategory(t, tracker.categories);
       checkPics(t, peopleOf(snap, tracker, c.env));
+      checkCompleted(t, today);
       checkMerged(t);
       return { tasks: [t], history: [history(t, me, "created", "membuat task")] };
     });
@@ -189,6 +200,7 @@ export function registerProkerRoutes(app: Hono<AppEnv>, body: BodyReader) {
       merged.completedDate = applyCompletion(merged.status, reopened ? "" : merged.completedDate, today);
       checkCategory(merged, tracker.categories, cur);
       checkPics(merged, peopleOf(snap, tracker, c.env), cur);
+      checkCompleted(merged, today, cur);
       checkMerged(merged);
       merged.updatedBy = me.id;
       const changes = diff(cur, merged);
@@ -233,8 +245,8 @@ export function registerProkerRoutes(app: Hono<AppEnv>, body: BodyReader) {
   app.put(`${base}/categories`, async (c) => {
     const input = await body(c, prokerCategoryListSchema);
     const items = await c.get("store").replaceProkerCategories((tracker) => {
-      const known = new Set(tracker.categories.map((k) => k.id));
-      const next: ProkerCategory[] = input.map((k, i) => ({ id: k.id && known.has(k.id) ? k.id : newId(), label: k.label, active: k.active, sort: i + 1 }));
+      const keep = idKeeper(new Set(tracker.categories.map((k) => k.id)));
+      const next: ProkerCategory[] = input.map((k, i) => ({ id: keep(k.id), label: k.label, active: k.active, sort: i + 1 }));
       const kept = new Set(next.map((k) => k.id));
       for (const gone of tracker.categories.filter((k) => !kept.has(k.id))) {
         const used = tracker.tasks.filter((t) => t.item.categoryId === gone.id).length;
@@ -265,8 +277,8 @@ export function registerProkerRoutes(app: Hono<AppEnv>, body: BodyReader) {
   app.put(`${base}/drive`, async (c) => {
     const input = await body(c, prokerDriveListSchema);
     const items = await c.get("store").replaceProkerDrive((tracker) => {
-      const known = new Set(tracker.drive.map((d) => d.id));
-      return input.map((d, i): ProkerDriveEntry => ({ ...d, id: d.id && known.has(d.id) ? d.id : newId(), sort: i + 1 }));
+      const keep = idKeeper(new Set(tracker.drive.map((d) => d.id)));
+      return input.map((d, i): ProkerDriveEntry => ({ ...d, id: keep(d.id), sort: i + 1 }));
     });
     return c.json({ items });
   });

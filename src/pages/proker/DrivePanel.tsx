@@ -7,6 +7,7 @@ import { DRIVE_GROUPS, DRIVE_GROUP_LABEL, prokerDriveListSchema, type DriveGroup
 import { fieldErrors } from "../../../shared/schemas";
 import { ApiError } from "../../lib/api";
 import { useProkerDrive, useSaveProkerDrive } from "../../lib/proker";
+import { useConfirm } from "../../components/Confirm";
 import { Sheet } from "../../components/Sheet";
 import { useToast } from "../../components/Toast";
 import { Button, Card, cx, EmptyState, Select, Skeleton, TextField } from "../../components/ui";
@@ -19,6 +20,7 @@ function DriveEditor({ open, onClose, items }: { open: boolean; onClose: () => v
   const [errors, setErrors] = useState<Record<string, string>>({});
   const save = useSaveProkerDrive();
   const toast = useToast();
+  const confirm = useConfirm();
   useEffect(() => {
     if (open) {
       setRows(items);
@@ -27,11 +29,21 @@ function DriveEditor({ open, onClose, items }: { open: boolean; onClose: () => v
   }, [open, items]);
 
   const edit = (i: number, patch: Partial<ProkerDriveInput>) => setRows((r) => r.map((row, j) => (j === i ? { ...row, ...patch } : row)));
-  const submit = () => {
+  const submit = async () => {
     const parsed = prokerDriveListSchema.safeParse(rows);
     if (!parsed.success) {
       setErrors(fieldErrors(parsed.error));
       return;
+    }
+    const removed = items.filter((d) => !rows.some((r) => r.id === d.id));
+    if (removed.length) {
+      const ok = await confirm({
+        title: "Hapus dari Referensi Drive?",
+        body: `${removed.map((d) => d.label).join(", ")} akan dihapus dari daftar ini. Folder aslinya di Google Drive tidak ikut terhapus.`,
+        confirmLabel: "Ya, simpan",
+        tone: "danger",
+      });
+      if (!ok) return;
     }
     save.mutate(parsed.data, {
       onSuccess: () => {

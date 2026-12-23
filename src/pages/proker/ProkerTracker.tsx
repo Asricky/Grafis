@@ -129,15 +129,15 @@ function TaskTable({ tasks, look, today, onOpen }: { tasks: ProkerTask[]; look: 
     <Card className="overflow-hidden p-0">
       <table className="w-full table-fixed">
         <colgroup>
-          <col className="w-[26%]" />
+          <col className="w-[21%]" />
           <col className="w-[9%]" />
-          <col className="w-[15%]" />
-          <col className="w-[9%]" />
-          <col className="w-[9%]" />
-          <col className="w-[9%]" />
-          <col className="w-[9%]" />
-          <col className="w-[6%]" />
+          <col className="w-[14%]" />
           <col className="w-[8%]" />
+          <col className="w-[8%]" />
+          <col className="w-[8%]" />
+          <col className="w-[12%]" />
+          <col className="w-[8%]" />
+          <col className="w-[12%]" />
         </colgroup>
         <thead className="border-b border-line">
           <tr>

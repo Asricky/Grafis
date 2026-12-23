@@ -107,7 +107,7 @@ app.use("*", async (c, next) => {
     return photoBody(c, next);
   }
   if (type !== "application/json") throw new HttpError(415, "Kirim data sebagai JSON.");
-  return (c.req.path.startsWith("/api/import/") ? importBody : formBody)(c, next);
+  return (c.req.path.startsWith("/api/import/") || c.req.path === `/api${PROKER_BASE}/import` ? importBody : formBody)(c, next);
 });
 
 app.onError((err, c) => {

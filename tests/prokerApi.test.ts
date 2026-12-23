@@ -3,7 +3,10 @@
 // routes requesters use (calendar, bootstrap, requests).
 import { describe, expect, it } from "vitest";
 import { app } from "../server/app";
+import { MemoryBackend } from "../server/store/backends";
+import { Store } from "../server/store/store";
 import { addDays, todayWIB } from "../shared/dates";
+import type { ProkerTask } from "../shared/proker";
 
 const env = { SESSION_SECRET: "proker-test-secret-".padEnd(40, "x"), DEV_LOGIN: "1" };
 const BASE = "http://localhost:8788/api";
@@ -250,6 +253,58 @@ describe("import", () => {
   });
   it("refuses unsafe Drive links", async () => {
     expect((await admin.call("PUT", "/proker-tracker/drive", [{ group: "umum", label: "X", url: "javascript:alert(1)" }])).status).toBe(400);
+  });
+});
+
+describe("edge cases", () => {
+  const input = () => ({ title: "Task uji", categoryId: "cat-entre", pic1Id: adminId, status: "todo" });
+
+  it("checks PIC order on the stored task, not on the fields an edit sends", async () => {
+    const third = (await new Client().login("tracker-admin3@dcm.test", "admin", "Admin Ketiga")).data.me.id;
+    const t = (await admin.call("POST", "/proker-tracker/tasks", { ...input(), pic2Id: admin2Id })).data.item;
+    const ok = await admin.call("PATCH", `/proker-tracker/tasks/${t.id}`, { version: t.version, pic3Id: third });
+    expect(ok.data.item).toMatchObject({ pic2Id: admin2Id, pic3Id: third });
+    const gap = await admin.call("PATCH", `/proker-tracker/tasks/${t.id}`, { version: ok.data.item.version, pic2Id: "" });
+    expect(gap.status).toBe(400);
+  });
+
+  it("writes nothing when an edit changes nothing", async () => {
+    const t = (await admin.call("POST", "/proker-tracker/tasks", input())).data.item;
+    const r = await admin.call("PATCH", `/proker-tracker/tasks/${t.id}`, { version: t.version, title: t.title });
+    expect(r.status).toBe(200);
+    expect(r.data.item).toEqual(t);
+  });
+
+  it("refuses a completion date after today", async () => {
+    const r = await admin.call("POST", "/proker-tracker/tasks", { ...input(), status: "done", completedDate: addDays(today, 1) });
+    expect(r.status).toBe(400);
+    expect(r.data.fields.completedDate).toBeTruthy();
+  });
+
+  it("gives a repeated category id its own", async () => {
+    const cats = (await admin.call("GET", "/proker-tracker/catalog")).data.categories;
+    const r = await admin.call("PUT", "/proker-tracker/categories", [...cats, { id: cats[0].id, label: "Kembar" }]);
+    expect(r.status).toBe(200);
+    expect(new Set(r.data.items.map((c: Json) => c.id)).size).toBe(cats.length + 1);
+  });
+
+  it("takes a full 500-row import, past the 256 KB form limit", async () => {
+    const tasks = Array.from({ length: 500 }, (_, i) => ({ importKey: `wb-large-${i}`, title: `Task ${i}`, categoryLabel: "Entre", pic1Id: adminId, status: "todo", notes: "catatan ".repeat(80) }));
+    expect(JSON.stringify(tasks).length).toBeGreaterThan(256 * 1024);
+    expect((await admin.call("POST", "/proker-tracker/import", { tasks })).data).toMatchObject({ created: 500, skipped: 0 });
+  });
+
+  it("keeps a column someone added to the sheet by hand", async () => {
+    const backend = new MemoryBackend("proker-extra-column");
+    const store = new Store(backend, "proker-extra-column");
+    const task: ProkerTask = { id: "t1", categoryId: "c", title: "x", pic1Id: "u", pic2Id: "", pic3Id: "", startDate: "", deadline: "", completedDate: "", status: "todo", evidenceUrl: "", notes: "", importKey: "", createdAt: "", createdBy: "", updatedAt: "", updatedBy: "", archivedAt: "", version: 1 };
+    await store.createProkerTasks(() => ({ tasks: [task], history: [] }));
+    const rows = (await backend.read(["proker_tasks"])).proker_tasks!;
+    rows[0]!.push("catatan_manual");
+    rows[1]!.push("tetap ada");
+    await backend.write([{ type: "replace", tab: "proker_tasks", rows }]);
+    await store.updateProkerTask("t1", 1, (cur) => ({ next: { ...cur, title: "y" } }));
+    expect((await backend.read(["proker_tasks"])).proker_tasks![1]!.at(-1)).toBe("tetap ada");
   });
 });
 
