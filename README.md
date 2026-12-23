@@ -133,6 +133,10 @@ Mau mencoba login Google dan spreadsheet sungguhan di komputer sendiri? Ikuti [b
 | `npm run icons` | Membuat ulang ikon PWA dari `brand-src/eskalasi-logo.png` |
 | `npm run deploy` | Membangun dan mengunggah ke proyek Pages `dcmworkspace` sebagai production |
 
+## Mengirim perubahan
+
+Buat branch, lalu buka pull request ke `main`. GitHub menjalankan cek tipe, tes, dan build. Setelah di-merge, versi baru otomatis terpasang di web, jadi kamu tidak perlu akses Cloudflare. Pengaturannya ada di [bagian 5 panduan setup](docs/SETUP.md#part-5-deploy-from-github-optional).
+
 ## Struktur folder
 
 ```text

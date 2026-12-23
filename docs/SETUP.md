@@ -221,6 +221,29 @@ Never set `DEV_LOGIN` in Cloudflare. Secret changes apply to the next deployment
 
 To install the app on a phone: in Chrome on Android, open the menu and choose **Install app**. On an iPhone, open the site in Safari and choose **Share > Add to Home Screen**. The **Akun** page shows the same steps.
 
+## Part 5: Deploy from GitHub (optional)
+
+`.github/workflows/deploy.yml` checks every pull request to `main` (typecheck, tests, build). After a merge or a push to `main` it runs the same checks and deploys. Contributors need no Cloudflare access. Changes that touch only Markdown files, `docs/` or `motion/` deploy nothing.
+
+It needs two repository secrets. Add them before the workflow first reaches `main`, or that run fails at the deploy step:
+
+1. In the Cloudflare dashboard, open **My Profile > API Tokens > Create Token > Create Custom Token**. Give it one permission, **Account, Cloudflare Pages, Edit**, and under **Account Resources** pick only the account that holds `dcmworkspace`.
+2. Store the token. The command asks for the value, so it stays out of your terminal history:
+
+   ```powershell
+   gh secret set CLOUDFLARE_API_TOKEN --repo Asricky/Grafis
+   ```
+
+3. Store the account ID, which `npx wrangler whoami` prints:
+
+   ```powershell
+   gh secret set CLOUDFLARE_ACCOUNT_ID --repo Asricky/Grafis
+   ```
+
+After you change a Cloudflare secret, run the workflow by hand: **Actions > Check and deploy > Run workflow**. `npm run deploy` still works, but it uploads the files on your computer, so pull `main` first.
+
+Anyone with write access to the repository can push to `main` and so deploy. To require a review, the repository's owner adds a rule for `main` under **Settings > Rules > Rulesets** that requires a pull request with one approval.
+
 ## Security notes
 
 - Every deploy also stays online at its own address, such as `https://1a2b3c4d.dcmworkspace.pages.dev`, with the same secrets and the same spreadsheet. After a deploy that fixes a security issue, delete the older deployments in the Cloudflare dashboard (**Workers & Pages > dcmworkspace > Deployments**) or with `wrangler pages deployment delete <id> --project-name dcmworkspace`.

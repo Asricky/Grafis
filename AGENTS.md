@@ -8,6 +8,7 @@ Read [README.md](README.md) for what the app does and [docs/SETUP.md](docs/SETUP
 - Run the typecheck before you test in the browser whenever you remove or rename a symbol. A stale reference crashes the page at runtime, and Vite won't warn you.
 - Check UI changes with `npm run dev` at phone width (390px) and desktop width. Use the local login with made-up `@dcm.test` accounts.
 - Commit, push, or deploy only when the user asks.
+- A merge or push to `main` deploys to production by itself (`.github/workflows/deploy.yml`). Treat it as a deploy.
 
 ## Secrets and personal data
 
