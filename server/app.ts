@@ -42,6 +42,7 @@ import { approvedMessages, commentMessages, deliver, pendingAccountMessages, req
 import { b64urlToBytes, isPushEndpoint, sendPush } from "./push/webpush";
 import { hashPassword, nameKey, temporaryPassword, verifyPassword } from "./password";
 import { COOKIE, clearCookieHeader, cookieHeader, createSession, needsRefresh, readSession, sessionSecret } from "./session";
+import { PROKER_BASE, dcmAdmin, registerProkerRoutes } from "./proker";
 import { getStore } from "./store";
 import type { Snapshot, Store } from "./store/store";
 import { HttpError, newId, nowIso, sha256Hex } from "./util";
@@ -537,6 +538,10 @@ app.use("/programs", auth, admin);
 app.use("/import/*", auth, admin);
 app.use("/matrix", auth, admin);
 app.use("/matrix/*", auth, admin);
+// Tracker Proker: active DCM admins only, for reads too. Requesters get 403 and no data.
+app.use(PROKER_BASE, auth, approved, dcmAdmin);
+app.use(`${PROKER_BASE}/*`, auth, approved, dcmAdmin);
+registerProkerRoutes(app, body);
 
 app.get("/bootstrap", async (c) => {
   const me = c.get("me");

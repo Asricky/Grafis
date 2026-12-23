@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { STATUS_INFO, formatLabel } from "../../shared/constants";
@@ -10,7 +10,10 @@ import { useSwipe } from "../lib/gestures";
 import { useCalendar } from "../lib/hooks";
 import { FormatTile } from "../components/RequestBits";
 import { TopBar } from "../components/TopBar";
-import { Button, Card, Chips, cx, EmptyState, IconButton, Skeleton, StatusPill, TONE } from "../components/ui";
+import { Button, Card, Chips, cx, EmptyState, IconButton, Skeleton, StatusPill, Tabs, TONE } from "../components/ui";
+
+// Admins only, and loaded only when opened: requesters never download the tracker's code.
+const ProkerTracker = lazy(() => import("./proker/ProkerTracker"));
 
 const WEEKDAYS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
@@ -61,7 +64,8 @@ function DayTitle({ day }: { day: string }) {
   );
 }
 
-export default function CalendarPage() {
+/** The publication calendar ("Kalender Tayang"): what every account sees, unchanged. */
+function PublishedCalendar() {
   const { me, isAdmin, departments, settings } = useSession();
   const today = todayWIB();
   const [params, setParams] = useSearchParams();
@@ -129,9 +133,7 @@ export default function CalendarPage() {
   const setDept = (v: string) => update({ dept: isAdmin ? v : v === "mine" ? "" : "all", d: "" });
 
   return (
-    <div>
-      <TopBar title="Kalender" subtitle="Jadwal tayang semua divisi" />
-
+    <>
       <div className="mb-5">
         <Chips label="Divisi" scroll value={dept} onChange={setDept} options={deptOptions} />
       </div>
@@ -264,6 +266,70 @@ export default function CalendarPage() {
             ))}
           </ul>
         </section>
+      </div>
+    </>
+  );
+}
+
+type CalendarView = "tayang" | "proker";
+
+/**
+ * Kalender. Everyone gets the publication calendar. Admins also get a switch to Tracker Proker
+ * (`?view=proker`), DCM's own task list. For anyone else that link falls back to the publication
+ * calendar and the tracker is neither loaded nor fetched; the API refuses it to them as well.
+ */
+export default function CalendarPage() {
+  const { isAdmin } = useSession();
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("view") === "proker";
+  const view: CalendarView = isAdmin && asked ? "proker" : "tayang";
+
+  useEffect(() => {
+    if (isAdmin || !asked) return;
+    const next = new URLSearchParams(params);
+    next.delete("view");
+    setParams(next, { replace: true, preventScrollReset: true });
+  }, [isAdmin, asked, params, setParams]);
+
+  const setView = (v: CalendarView) => {
+    const next = new URLSearchParams(params);
+    if (v === "proker") next.set("view", "proker");
+    else next.delete("view");
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
+
+  return (
+    <div>
+      <TopBar title="Kalender" subtitle={view === "proker" ? "Task dan deadline proker DCM" : "Jadwal tayang semua divisi"} />
+      {isAdmin && (
+        <Tabs
+          label="Tampilan kalender"
+          idBase="calendar-view"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "tayang", label: "Kalender Tayang" },
+            { value: "proker", label: "Tracker Proker" },
+          ]}
+          className="mb-5 sm:max-w-md"
+        />
+      )}
+      <div id="calendar-view-panel" role={isAdmin ? "tabpanel" : undefined} aria-labelledby={isAdmin ? `calendar-view-tab-${view}` : undefined}>
+        {view === "proker" ? (
+          <Suspense
+            fallback={
+              <div className="space-y-3" aria-busy aria-label="Memuat tracker">
+                <Skeleton className="h-24 w-full rounded-card" />
+                <Skeleton className="h-[68px] w-full rounded-card" />
+                <Skeleton className="h-[68px] w-full rounded-card" />
+              </div>
+            }
+          >
+            <ProkerTracker />
+          </Suspense>
+        ) : (
+          <PublishedCalendar />
+        )}
       </div>
     </div>
   );

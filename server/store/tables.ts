@@ -2,6 +2,7 @@
 // Columns are matched by header name, so people may reorder columns or add their own in the sheet.
 
 import { serialToDate } from "../../shared/dates";
+import type { ProkerCategory, ProkerDriveEntry, ProkerHistory, ProkerMember, ProkerTask } from "../../shared/proker";
 import type { Activity, Department, Program, RequestItem, User } from "../../shared/types";
 
 export type Cell = string | number | boolean | null;
@@ -189,11 +190,104 @@ export const PUSH_DEVICES: TableDef<PushDevice> = {
   ],
 };
 
-export const ALL_TABLES = [USERS, REQUESTS, ACTIVITY, DEPARTMENTS, PROGRAMS, SETTINGS, CREDENTIALS, PUSH_DEVICES] as const;
-export const CORE_TABS = [USERS.name, REQUESTS.name, DEPARTMENTS.name, PROGRAMS.name, SETTINGS.name, CREDENTIALS.name, PUSH_DEVICES.name];
-export const SCHEMA_VERSION = "6";
+// ---- Tracker Proker (admins only) ------------------------------------------
+// Its own tabs, read as their own cache group ("tracker"), so tracker rows are never part of the
+// core snapshot that bootstrap, the calendar and the request routes read.
 
-const JSON_DEFAULT: Record<string, unknown> = { slides: [], references: [], policyFlags: [], meta: {}, value: null, matrix: null };
+export const PROKER_TASKS: TableDef<ProkerTask> = {
+  name: "proker_tasks",
+  cols: [
+    ["id", "id", "s"],
+    ["categoryId", "category_id", "s"],
+    ["title", "title", "s"],
+    ["pic1Id", "pic1_id", "s"],
+    ["pic2Id", "pic2_id", "s"],
+    ["pic3Id", "pic3_id", "s"],
+    ["startDate", "start_date", "d"],
+    ["deadline", "deadline", "d"],
+    ["completedDate", "completed_date", "d"],
+    ["status", "status", "s"],
+    ["evidenceUrl", "evidence_url", "s"],
+    ["notes", "notes", "s"],
+    ["importKey", "import_key", "s"],
+    ["createdAt", "created_at", "t"],
+    ["createdBy", "created_by", "s"],
+    ["updatedAt", "updated_at", "t"],
+    ["updatedBy", "updated_by", "s"],
+    ["archivedAt", "archived_at", "t"],
+    ["version", "version", "n"],
+  ],
+};
+
+export const PROKER_CATEGORIES: TableDef<ProkerCategory> = {
+  name: "proker_categories",
+  cols: [
+    ["id", "id", "s"],
+    ["label", "label", "s"],
+    ["sort", "sort", "n"],
+    ["active", "active", "b"],
+  ],
+};
+
+export const PROKER_MEMBERS: TableDef<ProkerMember> = {
+  name: "proker_members",
+  cols: [
+    ["id", "user_id", "s"],
+    ["division", "division", "s"],
+    ["updatedAt", "updated_at", "t"],
+    ["updatedBy", "updated_by", "s"],
+  ],
+};
+
+export const PROKER_DRIVE: TableDef<ProkerDriveEntry> = {
+  name: "proker_drive",
+  cols: [
+    ["id", "id", "s"],
+    ["group", "group", "s"],
+    ["label", "label", "s"],
+    ["usage", "usage", "s"],
+    ["url", "url", "s"],
+    ["manager", "manager", "s"],
+    ["notes", "notes", "s"],
+    ["sort", "sort", "n"],
+  ],
+};
+
+export const PROKER_HISTORY: TableDef<ProkerHistory> = {
+  name: "proker_history",
+  cols: [
+    ["id", "id", "s"],
+    ["taskId", "task_id", "s"],
+    ["at", "at", "t"],
+    ["actorId", "actor_id", "s"],
+    ["actorName", "actor_name", "s"],
+    ["type", "type", "s"],
+    ["message", "message", "s"],
+    ["changes", "changes", "j"],
+  ],
+};
+
+export const TRACKER_TABS = [PROKER_TASKS.name, PROKER_CATEGORIES.name, PROKER_MEMBERS.name, PROKER_DRIVE.name, PROKER_HISTORY.name];
+
+export const ALL_TABLES = [
+  USERS,
+  REQUESTS,
+  ACTIVITY,
+  DEPARTMENTS,
+  PROGRAMS,
+  SETTINGS,
+  CREDENTIALS,
+  PUSH_DEVICES,
+  PROKER_TASKS,
+  PROKER_CATEGORIES,
+  PROKER_MEMBERS,
+  PROKER_DRIVE,
+  PROKER_HISTORY,
+] as const;
+export const CORE_TABS = [USERS.name, REQUESTS.name, DEPARTMENTS.name, PROGRAMS.name, SETTINGS.name, CREDENTIALS.name, PUSH_DEVICES.name];
+export const SCHEMA_VERSION = "7";
+
+const JSON_DEFAULT: Record<string, unknown> = { slides: [], references: [], policyFlags: [], meta: {}, value: null, matrix: null, changes: {} };
 
 function decodeCell(raw: unknown, type: ColType, key: string): unknown {
   const empty = raw === undefined || raw === null || raw === "";
