@@ -13,9 +13,15 @@ import {
   type PushDevice,
   DEPARTMENTS,
   PROGRAMS,
+  PROKER_CATEGORIES,
+  PROKER_DRIVE,
+  PROKER_HISTORY,
+  PROKER_MEMBERS,
+  PROKER_TASKS,
   REQUESTS,
   SCHEMA_VERSION,
   SETTINGS,
+  TRACKER_TABS,
   USERS,
   cellTooLong,
   decodeRow,
@@ -33,12 +39,48 @@ import { DEFAULT_DEPARTMENTS, DEFAULT_ORG } from "../../shared/constants";
 import { DEFAULT_POLICY, normalizePolicy } from "../../shared/policy";
 import type { Activity, AppSettings, Department, Program, RequestItem, User } from "../../shared/types";
 import { todayWIB } from "../../shared/dates";
+import {
+  DCM_DIVISIONS,
+  DEFAULT_PROKER_CATEGORIES,
+  PROKER_STATUSES,
+  type DcmDivision,
+  type ProkerCategory,
+  type ProkerDriveEntry,
+  type ProkerHistory,
+  type ProkerMember,
+  type ProkerTask,
+} from "../../shared/proker";
 
 const TTL_MS = 20_000;
 /** How old a copy a "recent" read accepts. */
 const RECENT_MS = 3_000;
 /** Settings key whose row records that the default departments were written. */
 const SEEDED_KEY = "defaults_seeded";
+/** Settings key whose row records that the tracker's proker categories were written. */
+const PROKER_SEEDED_KEY = "proker_seeded";
+
+type GridKey = "core" | "activity" | "tracker";
+const TABS_OF: Record<GridKey, string[]> = { core: CORE_TABS, activity: [ACTIVITY.name], tracker: TRACKER_TABS };
+
+/** Tracker tabs, read on their own. Server only: routes send views of it, never the whole thing. */
+export interface TrackerSnapshot {
+  tasks: Located<ProkerTask>[];
+  categories: ProkerCategory[];
+  members: Located<ProkerMember>[];
+  drive: ProkerDriveEntry[];
+  history: ProkerHistory[];
+  headers: Record<string, string[]>;
+}
+
+/** A row someone typed into the sheet by hand may hold any text: keep the app's values only. */
+function cleanTask(t: ProkerTask): ProkerTask {
+  return { ...t, status: (PROKER_STATUSES as readonly string[]).includes(t.status) ? t.status : "todo" };
+}
+
+/** Category ids for the first run: stable, so two isolates seeding at once write the same rows. */
+export function defaultCategoryId(label: string): string {
+  return `cat-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+}
 
 type Grids = Record<string, Row[]>;
 
@@ -160,27 +202,46 @@ export class Store {
    * run, and departments an admin deletes on purpose never come back.
    */
   private async seedDefaults(): Promise<void> {
-    const grids = await this.backend.read([DEPARTMENTS.name, SETTINGS.name]);
+    const grids = await this.backend.read([DEPARTMENTS.name, SETTINGS.name, PROKER_CATEGORIES.name]);
     const settings = decodeTable(SETTINGS, grids[SETTINGS.name], "key");
-    if (settings.some((s) => s.item.key === SEEDED_KEY)) return;
-    const deptGrid = grids[DEPARTMENTS.name] ?? [];
-    const deptHeader = gridHeader(deptGrid).length ? gridHeader(deptGrid) : headerOf(DEPARTMENTS);
+    const done = (key: string) => settings.some((s) => s.item.key === key);
     const settingsHeader = gridHeader(grids[SETTINGS.name]).length ? gridHeader(grids[SETTINGS.name]) : headerOf(SETTINGS);
     const ops: WriteOp[] = [];
-    if (deptGrid.length <= 1) {
-      const rows = DEFAULT_DEPARTMENTS.map((d, i) =>
-        encodeRow(DEPARTMENTS, deptHeader, { id: d.id, name: d.name, aliases: d.aliases, active: true, sort: i + 1 }),
-      );
-      ops.push({ type: "append", tab: DEPARTMENTS.name, rows });
+    const markers: string[] = [];
+    if (!done(SEEDED_KEY)) {
+      const deptGrid = grids[DEPARTMENTS.name] ?? [];
+      const deptHeader = gridHeader(deptGrid).length ? gridHeader(deptGrid) : headerOf(DEPARTMENTS);
+      if (deptGrid.length <= 1) {
+        const rows = DEFAULT_DEPARTMENTS.map((d, i) =>
+          encodeRow(DEPARTMENTS, deptHeader, { id: d.id, name: d.name, aliases: d.aliases, active: true, sort: i + 1 }),
+        );
+        ops.push({ type: "append", tab: DEPARTMENTS.name, rows });
+      }
+      markers.push(SEEDED_KEY);
     }
-    const marker: SettingRow = { key: SEEDED_KEY, value: true, updatedAt: nowIso(), updatedBy: "system" };
-    ops.push({ type: "append", tab: SETTINGS.name, rows: [encodeRow(SETTINGS, settingsHeader, marker)] });
+    // The tracker's categories, once, into an empty tab, behind their own marker: a spreadsheet
+    // seeded before the tracker existed gets them on its next schema check, and categories an
+    // admin removes on purpose never come back. The design-request programmes are not touched.
+    if (!done(PROKER_SEEDED_KEY)) {
+      const catGrid = grids[PROKER_CATEGORIES.name] ?? [];
+      const catHeader = gridHeader(catGrid).length ? gridHeader(catGrid) : headerOf(PROKER_CATEGORIES);
+      if (catGrid.length <= 1) {
+        const rows = DEFAULT_PROKER_CATEGORIES.map((label, i) =>
+          encodeRow(PROKER_CATEGORIES, catHeader, { id: defaultCategoryId(label), label, sort: i + 1, active: true }),
+        );
+        ops.push({ type: "append", tab: PROKER_CATEGORIES.name, rows });
+      }
+      markers.push(PROKER_SEEDED_KEY);
+    }
+    if (!markers.length) return;
+    const rows = markers.map((key) => encodeRow(SETTINGS, settingsHeader, { key, value: true, updatedAt: nowIso(), updatedBy: "system" } satisfies SettingRow));
+    ops.push({ type: "append", tab: SETTINGS.name, rows });
     await this.backend.write(ops);
   }
 
   // ---- reads -------------------------------------------------------------
 
-  private async grids(key: "core" | "activity", fresh: Freshness = false): Promise<Grids> {
+  private async grids(key: GridKey, fresh: Freshness = false): Promise<Grids> {
     await this.ensureSchema();
     const maxAge = fresh === "recent" ? RECENT_MS : TTL_MS;
     if (fresh !== true) {
@@ -193,7 +254,7 @@ export class Store {
         if (again) return again;
       }
       const at = Date.now();
-      const grids = await this.backend.read(key === "core" ? CORE_TABS : [ACTIVITY.name]);
+      const grids = await this.backend.read(TABS_OF[key]);
       await this.cachePut(key, grids, at);
       return grids;
     });
@@ -250,8 +311,8 @@ export class Store {
       }
     }
     await this.backend.write(ops);
-    for (const key of ["core", "activity"] as const) {
-      const tabs = key === "core" ? CORE_TABS : [ACTIVITY.name];
+    for (const key of ["core", "activity", "tracker"] as const) {
+      const tabs = TABS_OF[key];
       if (!ops.some((o) => tabs.includes(o.tab))) continue;
       const cached = l1.get(`${this.ns}:${key}`);
       if (!cached) continue;
@@ -596,6 +657,123 @@ export class Store {
       const snap = await this.snapshot(true);
       const header = snap.headers[def.name]?.length ? snap.headers[def.name]! : headerOf(def);
       await this.commit([{ type: "replace", tab: def.name, rows: [header, ...items.map((i) => encodeRow(def, header, i))] }]);
+    });
+  }
+
+  // ---- Tracker Proker ----------------------------------------------------
+
+  /** The tracker tabs, read in one Sheets request and cached like the core tabs. */
+  async tracker(fresh: Freshness = false): Promise<TrackerSnapshot> {
+    const g = await this.grids("tracker", fresh);
+    return {
+      tasks: decodeTable(PROKER_TASKS, g[PROKER_TASKS.name]).map((l) => ({ ...l, item: cleanTask(l.item) })),
+      // Two first runs at once can both seed; the copies share ids, so keep the first.
+      categories: decodeTable(PROKER_CATEGORIES, g[PROKER_CATEGORIES.name])
+        .map((c) => c.item)
+        .filter((c, i, all) => all.findIndex((o) => o.id === c.id) === i)
+        .sort((a, b) => a.sort - b.sort || a.label.localeCompare(b.label)),
+      members: decodeTable(PROKER_MEMBERS, g[PROKER_MEMBERS.name], "user_id").filter((m) => (DCM_DIVISIONS as readonly string[]).includes(m.item.division)),
+      drive: decodeTable(PROKER_DRIVE, g[PROKER_DRIVE.name])
+        .map((d) => d.item)
+        .sort((a, b) => a.sort - b.sort),
+      history: decodeTable(PROKER_HISTORY, g[PROKER_HISTORY.name]).map((h) => h.item),
+      headers: Object.fromEntries(TRACKER_TABS.map((t) => [t, gridHeader(g[t])])),
+    };
+  }
+
+  private trackerHeader(snap: TrackerSnapshot, def: TableDef<unknown>): string[] {
+    const h = snap.headers[def.name];
+    return h?.length ? h : headerOf(def);
+  }
+
+  private historyOps(snap: TrackerSnapshot, entries: ProkerHistory[]): WriteOp[] {
+    if (!entries.length) return [];
+    const header = this.trackerHeader(snap, PROKER_HISTORY as TableDef<unknown>);
+    return [{ type: "append", tab: PROKER_HISTORY.name, rows: entries.map((h) => encodeRow(PROKER_HISTORY, header, h)) }];
+  }
+
+  /** Adds tasks. `build` runs on a fresh read under the lock, so it sees every task already there. */
+  async createProkerTasks(build: (snap: TrackerSnapshot) => { tasks: ProkerTask[]; history: ProkerHistory[]; drive?: ProkerDriveEntry[] }): Promise<ProkerTask[]> {
+    return withLock(`${this.ns}:proker`, async () => {
+      const snap = await this.tracker(true);
+      const { tasks, history, drive = [] } = build(snap);
+      const ops: WriteOp[] = [];
+      if (tasks.length) {
+        const header = this.trackerHeader(snap, PROKER_TASKS as TableDef<unknown>);
+        ops.push({ type: "append", tab: PROKER_TASKS.name, rows: tasks.map((t) => encodeRow(PROKER_TASKS, header, t)) });
+      }
+      if (drive.length) {
+        const header = this.trackerHeader(snap, PROKER_DRIVE as TableDef<unknown>);
+        ops.push({ type: "append", tab: PROKER_DRIVE.name, rows: drive.map((d) => encodeRow(PROKER_DRIVE, header, d)) });
+      }
+      ops.push(...this.historyOps(snap, history));
+      if (ops.length) await this.commit(ops);
+      return tasks;
+    });
+  }
+
+  /**
+   * Read-check-write on one task, like `mutate` for requests: a fresh read under the lock, the
+   * version the admin saw must still be the stored one, and the saved row carries version + 1.
+   */
+  async updateProkerTask(
+    id: string,
+    expectedVersion: number | null,
+    fn: (current: ProkerTask, snap: TrackerSnapshot) => { next: ProkerTask; history?: ProkerHistory[] },
+  ): Promise<ProkerTask> {
+    return withLock(`${this.ns}:proker`, async () => {
+      const snap = await this.tracker(true);
+      const located = snap.tasks.find((t) => t.item.id === id);
+      if (!located) throw new HttpError(404, "Task ini tidak ditemukan.");
+      if (expectedVersion !== null && located.item.version !== expectedVersion) {
+        throw new HttpError(409, "Task ini baru saja diubah admin lain. Muat ulang lalu coba lagi.", { code: "conflict" });
+      }
+      const { next, history = [] } = fn(located.item, snap);
+      const saved: ProkerTask = { ...next, id, version: located.item.version + 1, updatedAt: nowIso() };
+      const header = this.trackerHeader(snap, PROKER_TASKS as TableDef<unknown>);
+      await this.commit([
+        { type: "update", tab: PROKER_TASKS.name, rowNumber: located.rowNumber, row: encodeRow(PROKER_TASKS, header, saved) },
+        ...this.historyOps(snap, history),
+      ]);
+      return saved;
+    });
+  }
+
+  /** Sets a DCM admin's team. An empty division forgets it: the row is blanked in place. */
+  async setProkerMember(userId: string, division: DcmDivision | "", actor: string): Promise<void> {
+    await withLock(`${this.ns}:proker`, async () => {
+      const snap = await this.tracker(true);
+      const header = this.trackerHeader(snap, PROKER_MEMBERS as TableDef<unknown>);
+      const existing = snap.members.find((m) => m.item.id === userId);
+      if (!division) {
+        if (existing) await this.commit([{ type: "update", tab: PROKER_MEMBERS.name, rowNumber: existing.rowNumber, row: header.map(() => "") }]);
+        return;
+      }
+      const row: ProkerMember = { id: userId, division, updatedAt: nowIso(), updatedBy: actor };
+      await this.commit([
+        existing
+          ? { type: "update", tab: PROKER_MEMBERS.name, rowNumber: existing.rowNumber, row: encodeRow(PROKER_MEMBERS, header, row) }
+          : { type: "append", tab: PROKER_MEMBERS.name, rows: [encodeRow(PROKER_MEMBERS, header, row)] },
+      ]);
+    });
+  }
+
+  /** Replaces the category list. `build` runs on the fresh read under the lock, so it can refuse removing one in use. */
+  async replaceProkerCategories(build: (snap: TrackerSnapshot) => ProkerCategory[]): Promise<ProkerCategory[]> {
+    return this.replaceTrackerTab(PROKER_CATEGORIES, build);
+  }
+
+  async replaceProkerDrive(build: (snap: TrackerSnapshot) => ProkerDriveEntry[]): Promise<ProkerDriveEntry[]> {
+    return this.replaceTrackerTab(PROKER_DRIVE, build);
+  }
+
+  private async replaceTrackerTab<T>(def: TableDef<T>, build: (snap: TrackerSnapshot) => T[]): Promise<T[]> {
+    return withLock(`${this.ns}:proker`, async () => {
+      const snap = await this.tracker(true);
+      const items = build(snap);
+      const header = this.trackerHeader(snap, def as TableDef<unknown>);
+      await this.commit([{ type: "replace", tab: def.name, rows: [header, ...items.map((i) => encodeRow(def, header, i))] }]);
+      return items;
     });
   }
 }

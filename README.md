@@ -39,10 +39,23 @@ PJ cuma membuat request dan memantau prosesnya. Desain dan produksi tetap dikerj
 - Lihat antrean, jadwal tayang, dan statistik request.
 - Atur pengguna (setujui akun baru, ubah peran, blokir, hapus akun), aturan, divisi, dan proker.
 - Impor dari Content Matrix, atau nyalakan sinkron dua arah supaya aplikasi dan matrix selalu sama.
+- Catat task proker DCM di **Kalender > Tracker Proker**: PIC, deadline, status, link bukti, ringkasan per proker dan per divisi, dan Referensi Drive tim.
 - Dapat notifikasi di HP saat ada request baru dari divisi yang kamu pegang sebagai PIC, saat kamu ditugaskan, saat PJ minta revisi, saat jadwal tayang berubah, dan saat ada komentar. Akun baru yang menunggu persetujuan juga dikabarkan ke semua admin.
 - Pengingat tiap pagi (mulai jam 07.00 WIB): konten yang tayang hari ini atau besok untuk sosmed, desain yang belum dikirim padahal tayang dua hari lagi untuk desainer, dan brief yang belum dicek untuk PIC.
 
 ## Cara kerjanya
+
+### Tracker Proker
+
+Daftar task internal tim DCM per proker, pengganti workbook tracker proker. Buka **Kalender**, lalu pilih **Tracker Proker** di samping **Kalender Tayang** (atau `/calendar?view=proker`). Hanya admin DCM yang aktif yang melihat pilihan ini. PJ tetap melihat Kalender Tayang seperti biasa, dan API menolak semua rute tracker untuk mereka (403), juga untuk akun yang menunggu persetujuan atau diblokir.
+
+- Status task: To Do, In Progress, Revisi, Done. Terlambat bukan status: task yang belum Done dan deadline-nya sudah lewat (WIB) ditandai terlambat.
+- Saat task ditandai Done, tanggal selesai diisi hari ini kalau kosong. Saat task dibuka lagi, tanggal selesai dikosongkan; tanggal lamanya tetap ada di riwayat task.
+- PIC 1 wajib, PIC 2 dan PIC 3 opsional, tidak boleh orang yang sama, dan harus admin DCM aktif.
+- Ringkasan menghitung tiap task sekali: per proker, dan per divisi DCM milik PIC 1. PIC yang belum punya divisi masuk "Belum dipetakan". Divisi tiap admin diatur di **Kelola > Divisi tim DCM**.
+- Task tidak dihapus, tapi diarsipkan dan bisa dipulihkan. Setiap perubahan tercatat di riwayat task.
+- Daftar proker tracker terpisah dari proker request desain di Pengaturan. Tracker tidak pernah mengubah request, tidak ikut kalender tayang, dan tidak ikut sinkron Content Matrix.
+- **Impor workbook** membaca file tracker `.xlsx` di browser, menampilkan hasil uji dulu (siap, bermasalah, dilewati), lalu menyimpan setelah dikonfirmasi. Baris contoh dari template selalu dilewati, dan baris yang sudah pernah diimpor tidak masuk dua kali.
 
 ### Akun dan peran
 
@@ -161,6 +174,11 @@ Spreadsheet database berisi satu tab untuk tiap tabel. Tab dan kolom header yang
 | `programs` | Proker dan divisinya |
 | `settings` | Aturan dan pengaturan organisasi, disimpan sebagai JSON |
 | `push_devices` | Perangkat yang menyalakan notifikasi, satu baris per browser |
+| `proker_tasks` | Task Tracker Proker: proker, PIC 1 sampai 3, tanggal, status, link bukti, keterangan, arsip |
+| `proker_categories` | Daftar proker untuk tracker (terpisah dari `programs`) |
+| `proker_members` | Divisi DCM tiap admin, untuk ringkasan per divisi |
+| `proker_drive` | Referensi Drive: folder, kegunaan, link, pengelola |
+| `proker_history` | Riwayat perubahan task tracker |
 
 Tiap baris punya nomor `version`. Kalau dua orang menyimpan request yang sama, simpanan kedua ditolak dan diminta memuat ulang, jadi simpanan pertama tidak tertimpa.
 

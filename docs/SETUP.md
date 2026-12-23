@@ -55,6 +55,8 @@ If Google refuses with `iam.disableServiceAccountKeyCreation`, an organization p
 
 Leave the spreadsheet empty. On its first request the app creates six tabs (`users`, `requests`, `activity`, `departments`, `programs`, `settings`), writes their header rows, and fills `departments` with the departments from the Content Matrix.
 
+The Tracker Proker (Kalender > Tracker Proker, admins only) keeps its data in five more tabs: `proker_tasks`, `proker_categories`, `proker_members`, `proker_drive` and `proker_history`. The app adds them to an existing spreadsheet on its next schema check (schema version 7) and leaves every other tab as it is. `proker_categories` starts with the workbook's six categories (Inti, Entre, Risdik, Dewas, Eksternal, Internal), written once behind the `proker_seeded` row in `settings`; tasks start empty. These tabs are not part of the Content Matrix sync.
+
 If you open the spreadsheet by hand:
 
 - Keep tab names and header cells as they are. The app finds every column by its header text.
