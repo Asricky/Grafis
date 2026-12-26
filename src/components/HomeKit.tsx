@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { ArrowUpRight, Building2, CalendarDays, ChevronRight, Clock3, UserRound, X } from "lucide-react";
-import { formatLabel } from "../../shared/constants";
+import { countLabel, formatLabel } from "../../shared/constants";
 import type { RequestItem } from "../../shared/types";
 import { due, fmtDayMonth, fmtRange } from "../lib/format";
 import { morph, morphName } from "../lib/morph";
@@ -462,7 +462,7 @@ function ScheduleDetail({ req, today, titleId }: { req: RequestItem; today: stri
         <div className="mt-3 flex flex-col gap-1.5 text-meta text-(--block-muted) animate-rise-in [animation-delay:100ms]">
           <MetaLine icon={<FormatIcon format={req.format} />}>
             {formatLabel(req.format)}
-            {req.slidesCount ? `, ${req.slidesCount} slide` : ""}
+            {req.slidesCount ? `, ${countLabel(req.format, req.slidesCount)}` : ""}
           </MetaLine>
           <MetaLine icon={<Clock3 />}>
             {fmtRange(req.publishDate, req.publishEnd)}

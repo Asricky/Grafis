@@ -132,6 +132,25 @@ export const FORMATS: FormatInfo[] = [
 
 export const FORMAT_BY_CODE: Record<string, FormatInfo> = Object.fromEntries(FORMATS.map((f) => [f.code, f]));
 
+/** Only a guard against typos, such as a phone number typed as the count. */
+export const MAX_COUNT = 10_000;
+
+/**
+ * How many slides, scenes or items a request is for. Slides and scenes are the parts written in
+ * the brief. Items are copies to make (104 ID cards), which one written part can describe.
+ */
+export function unitCount(format: string, written: number, given: number | null): number | null {
+  if (format === "ig_single") return 1;
+  if (FORMAT_BY_CODE[format]?.unit === "item") return Math.max(written, given ?? 0) || null;
+  return written || given || null;
+}
+
+/** "7 slide", "104 item". */
+export function countLabel(format: string, count: number): string {
+  const unit = FORMAT_BY_CODE[format]?.unit ?? "slide";
+  return `${count.toLocaleString("id-ID")} ${unit === "item" ? "item" : UNIT_LABEL[unit].toLowerCase()}`;
+}
+
 export function formatLabel(code: string): string {
   return FORMAT_BY_CODE[code]?.label ?? (code || "Format belum dipilih");
 }

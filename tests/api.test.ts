@@ -327,3 +327,23 @@ describe("name and password accounts", () => {
     expect((await new Client().call("POST", "/auth/password", { name, password: reset.data.password })).status).toBe(200);
   });
 });
+
+describe("number of items", () => {
+  it("keeps the number of items a PJ asks for", async () => {
+    const pj = new Client();
+    const cards = { kind: "non_content", format: "other", title: "ID card panitia", slidesCount: 104, acknowledge: true };
+    const part = { copy: "Nama dan foto panitia", notes: "", ref: "", photos: [] };
+    await pj.login("jumlah@dcm.test");
+    await pj.call("PATCH", "/me", { name: "PJ Jumlah", department: "Ekraf", phone: "" });
+    const made = await pj.call("POST", "/requests", brief({ ...cards, slides: [part] }));
+    expect([made.status, made.data.item.slidesCount]).toEqual([201, 104]);
+    const edited = await pj.call("PATCH", `/requests/${made.data.item.id}`, { version: made.data.item.version, slidesCount: 250, acknowledge: true });
+    expect([edited.status, edited.data.item.slidesCount]).toEqual([200, 250]);
+    for (const slidesCount of [0, -5, 1.5, 10_001, 6281280000000, "104"]) {
+      expect((await pj.call("POST", "/requests", brief({ ...cards, slidesCount }))).status).toBe(400);
+    }
+    // A feed still counts its written slides, so a smaller number can't dodge the slide limit.
+    const feed = await pj.call("POST", "/requests", brief({ slidesCount: 1, slides: Array.from({ length: 9 }, () => part) }));
+    expect([feed.status, feed.data.item.slidesCount]).toEqual([201, 9]);
+  });
+});

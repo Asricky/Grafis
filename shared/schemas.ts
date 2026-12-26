@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { ACTIONS } from "./workflow";
-import { FORMAT_BY_CODE, STATUSES, type TeamRole } from "./constants";
+import { FORMAT_BY_CODE, MAX_COUNT, STATUSES, type TeamRole } from "./constants";
 import { isDate } from "./dates";
 import { isHttpsUrl, normalizePhone } from "./links";
 import { PHOTO_ID, PHOTO_MAX_BYTES, PHOTO_TYPES, PHOTOS_PER_SLIDE } from "./photos";
@@ -101,7 +101,12 @@ export const requestFields = z.object({
   publishEnd: optionalDate,
   publishTime: time,
   scheduleNote: text(200),
-  slidesCount: z.number().int().min(1).max(50).nullable(),
+  slidesCount: z
+    .number()
+    .int("Isi angka bulat.")
+    .min(1, "Minimal 1.")
+    .max(MAX_COUNT, `Maksimal ${MAX_COUNT.toLocaleString("id-ID")}. Cek lagi angkanya.`)
+    .nullable(),
   briefUrl: optionalUrl,
   briefText: text(4000),
   slides: z

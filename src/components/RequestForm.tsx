@@ -3,7 +3,7 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, CircleAlert, Copy, ImagePlus, Link2, LoaderCircle, Plus, Trash2, TriangleAlert, Upload, Wand2, X } from "lucide-react";
-import { FORMATS, FORMAT_BY_CODE, KIND_LABEL, UNIT_LABEL, type Kind, type Service } from "../../shared/constants";
+import { countLabel, FORMATS, FORMAT_BY_CODE, KIND_LABEL, MAX_COUNT, UNIT_LABEL, unitCount, type Kind, type Service } from "../../shared/constants";
 import { addDays, todayWIB } from "../../shared/dates";
 import { templateCopyUrl } from "../../shared/links";
 import { PHOTOS_PER_SLIDE, type SlidePhoto } from "../../shared/photos";
@@ -77,7 +77,7 @@ export const STEP_FIELDS: string[][] = [
 ];
 
 export function validate(form: FormState): Errors {
-  const parsed = requestFields.superRefine(briefRules).safeParse(form);
+  const parsed = requestFields.superRefine(briefRules).safeParse({ ...form, slidesCount: effectiveSlides(form) });
   return parsed.success ? {} : fieldErrors(parsed.error);
 }
 
@@ -92,9 +92,8 @@ export function firstStepWithError(errors: Errors): number {
 }
 
 export function effectiveSlides(form: FormState): number | null {
-  if (form.format === "ig_single") return 1;
   const written = form.slides.filter((s) => s.copy.trim() || s.notes.trim() || s.ref.trim() || s.photos?.length).length;
-  return written || form.slidesCount || null;
+  return unitCount(form.format, written, form.slidesCount);
 }
 
 export function livePolicy(form: FormState, ctx: { policy: Policy; existing: RequestItem[]; excludeId?: string }): PolicyIssue[] {
@@ -377,15 +376,15 @@ export function DetailSection({
       />
       {format && format.maxUnits > 1 && (
         <TextField
-          label={`Perkiraan jumlah ${unit}`}
+          label={format.unit === "item" ? "Jumlah yang dibuat" : `Perkiraan jumlah ${unit}`}
           optional
           type="number"
           inputMode="numeric"
           min={1}
-          max={50}
+          max={MAX_COUNT}
           value={form.slidesCount ?? ""}
-          onChange={(e) => set({ slidesCount: e.target.value ? Math.max(1, Math.min(50, Number(e.target.value))) : null })}
-          hint={form.format === "ig_feed" ? `Feed maksimal ${policy.feedSlideCap} slide termasuk cover.` : "Kalau kamu menulis isi per bagian di langkah berikutnya, jumlahnya dihitung otomatis."}
+          onChange={(e) => set({ slidesCount: e.target.value ? Math.max(1, Number(e.target.value)) : null })}
+          hint={form.format === "ig_feed" ? `Feed maksimal ${policy.feedSlideCap} slide termasuk cover.` : format.unit === "item" ? "Isi jumlah totalnya. Contoh: 104 untuk 104 ID card." : "Kalau kamu menulis isi per bagian di langkah berikutnya, jumlahnya dihitung otomatis."}
           error={errors.slidesCount}
         />
       )}
@@ -714,9 +713,11 @@ export function BriefSection({
 export function ReviewList({ form }: { form: FormState }) {
   const format = FORMAT_BY_CODE[form.format];
   const written = form.slides.filter((s) => s.copy.trim()).length;
+  const count = effectiveSlides(form);
   const rows: Array<[string, string]> = [
     ["Jenis", `${KIND_LABEL[form.kind]}${form.kind === "content" ? `, ${form.service === "design" ? "desain dan unggah" : "unggah saja"}` : ""}`],
     ["Format", format?.label ?? "Belum dipilih"],
+    ...(format && count ? ([["Jumlah", countLabel(format.code, count)]] as Array<[string, string]>) : []),
     ["Judul", form.title || "Belum diisi"],
     ["Proker", form.program || "Tidak diisi"],
     ["Divisi", form.department || "Belum dipilih"],

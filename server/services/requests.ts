@@ -1,6 +1,6 @@
 // Business rules for requests: creation, edits, workflow actions. Routes stay thin.
 
-import { FORMAT_BY_CODE, STATUS_INFO, type Status } from "../../shared/constants";
+import { FORMAT_BY_CODE, STATUS_INFO, unitCount, type Status } from "../../shared/constants";
 import { todayWIB } from "../../shared/dates";
 import { blocking, checkRevision, checkSubmission, type PolicyIssue } from "../../shared/policy";
 import { briefRules, fieldErrors, requestFields, type ActionInput, type ImportRow, type RequestInput, type RequestPatch } from "../../shared/schemas";
@@ -119,13 +119,6 @@ function cleanSlides(slides: RequestItem["slides"]) {
     .filter((s) => s.copy || s.notes || s.ref || s.photos?.length);
 }
 
-function slidesCountFor(format: string, slides: RequestItem["slides"], given: number | null): number | null {
-  const f = FORMAT_BY_CODE[format];
-  if (!f) return given;
-  if (f.code === "ig_single") return 1;
-  return slides.length || given || null;
-}
-
 function policyGate(issues: PolicyIssue[], me: User, acknowledge: boolean | undefined) {
   const blockers = blocking(issues);
   if (blockers.length && me.role !== "admin") {
@@ -143,7 +136,7 @@ export async function createRequest(store: Store, me: User, input: RequestInput)
   const today = todayWIB();
   const department = me.role === "admin" ? departmentName(snap, input.department) : departmentName(snap, me.department || input.department);
   const slides = cleanSlides(input.slides);
-  const slidesCount = slidesCountFor(input.format, slides, input.slidesCount);
+  const slidesCount = unitCount(input.format, slides.length, input.slidesCount);
   const issues = checkSubmission(
     { kind: input.kind, service: input.service, format: input.format, department, publishDate: input.publishDate, slidesCount },
     { today, policy: snap.settings.policy, existing: snap.requests.map((r) => r.item) },
@@ -237,7 +230,7 @@ const FIELD_LABEL: Record<string, string> = {
   publishEnd: "tanggal selesai",
   publishTime: "jam tayang",
   scheduleNote: "catatan jadwal",
-  slidesCount: "jumlah slide",
+  slidesCount: "jumlah slide atau item",
   briefUrl: "link brief",
   briefText: "arahan desain",
   slides: "isi slide",
@@ -267,7 +260,7 @@ export async function patchRequest(store: Store, me: User, id: string, patch: Re
     if (next.department !== cur.department) next.department = departmentName(snapshot, next.department);
     if (next.kind === "non_content") next.service = "design";
     next.slides = cleanSlides(next.slides);
-    next.slidesCount = slidesCountFor(next.format, next.slides, next.slidesCount);
+    next.slidesCount = unitCount(next.format, next.slides.length, next.slidesCount);
 
     // Only when the brief itself changes: an imported request without one can still get a designer or a status.
     if (changed.length) {

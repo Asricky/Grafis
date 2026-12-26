@@ -21,7 +21,7 @@ import {
   Upload,
   Users,
 } from "lucide-react";
-import { formatLabel, SERVICE_LABEL, STATUS_INFO, TEAM_ROLE_LABEL } from "../../shared/constants";
+import { countLabel, formatLabel, SERVICE_LABEL, STATUS_INFO, TEAM_ROLE_LABEL } from "../../shared/constants";
 import { todayWIB } from "../../shared/dates";
 import { whatsappLink } from "../../shared/links";
 import { photoUrl } from "../../shared/photos";
@@ -114,6 +114,7 @@ function Details({ req }: { req: RequestItem }) {
       req.publishDate ? `${fmtRange(req.publishDate, req.publishEnd)}${req.publishTime ? `, ${req.publishTime.replace(":", ".")} WIB` : ""}` : "Belum dijadwalkan",
     ],
     ...(req.kind === "content" ? ([["Layanan", SERVICE_LABEL[req.service]]] as Array<[string, ReactNode]>) : []),
+    ...(req.slidesCount ? ([["Jumlah", countLabel(req.format, req.slidesCount)]] as Array<[string, ReactNode]>) : []),
     ["Divisi", req.program ? `${req.department}, ${req.program}` : req.department],
     ["Dikirim", `${req.submittedAt ? fmtStamp(req.submittedAt) : "Tanpa tanggal"}${req.source === "import" ? ", impor Content Matrix" : req.source === "matrix" ? ", dari Content Matrix" : ""}`],
   ];
