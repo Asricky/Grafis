@@ -836,3 +836,173 @@ describe("partial row writes", () => {
     ]);
   });
 });
+
+// The live matrix: Tim Desain sits right after PJ Desain, so it pushed every later block one
+// column to the right, Google reports no dropdown for it (a multi-select), and PJ Desain is a strict
+// dropdown of short names.
+describe("Tim Desain laid out like the real matrix", () => {
+  const LEAD = COL["PJ Desain"]!;
+  const TEAM = LEAD + 1;
+  const NEXT = B2 + 1; // where the second block starts once Tim Desain is in
+  let laras: User;
+  let kirana: User;
+
+  const insertTeamColumn = () => {
+    const tab = fake.tab(CONTENT);
+    for (const row of tab.rows) if (row && row.length > TEAM) row.splice(TEAM, 0, { v: null });
+    tab.rows[5]![TEAM] = t("Tim Desain");
+    const strict = { values: ["Naura", "Fadli", "Dwi Laras", "None [Sosmed]"], strict: true };
+    tab.rules = { ...contentRules(0), ...contentRules(NEXT), [LEAD]: strict, [NEXT + LEAD]: strict };
+  };
+  const addAdmin = (name: string) =>
+    store.createUser({ phone: "", avatarUrl: "", picDepartments: [], lastLoginAt: "", sessionEpoch: 0, email: `${name.replace(/\W/g, "")}@dcm.test`, name, role: "admin", status: "active", department: "DCM", teamRoles: ["design"] });
+  const ids = async (title: string) => (await byTitle(title)).designers?.map((d) => d.id);
+  const assign = async (title: string, designerIds: string[]) => {
+    const r = await byTitle(title);
+    return patchRequest(store, admin, r.id, { version: r.version, designerIds });
+  };
+  const team = (row: number) => fake.cell(CONTENT, row, TEAM)?.v ?? "";
+  const lead = (row: number) => fake.cell(CONTENT, row, LEAD)?.v ?? "";
+
+  beforeEach(async () => {
+    await setup();
+    laras = await addAdmin("Ayu Dwi Laras Uji");
+    kirana = await addAdmin("Kirana Uji"); // not in the dropdown
+    await store.saveSetting("org", { ...DEFAULT_ORG, sheetUrl: `https://docs.google.com/spreadsheets/d/1MatrixRealSheet${String(n).padStart(4, "0")}00000000000000000000/edit` }, "test");
+    await sync(); // linked before the column existed, as on the live site
+  });
+
+  it("takes in the new column without losing, moving or doubling a request", async () => {
+    const before = await requests();
+    insertTeamColumn();
+    fake.set(CONTENT, 8, TEAM, t("Fadli, Dwi Laras"));
+    const status = await sync();
+    expect(status.counts).toMatchObject({ missing: 0, created: 0, appended: 0, conflicts: 0 });
+    expect(fake.writes()).toBe(0);
+    const after = await requests();
+    expect(after.map((r) => [r.id, r.title, r.status, r.publishDate])).toEqual(before.map((r) => [r.id, r.title, r.status, r.publishDate]));
+    expect((await byTitle("Ucapan Tahun Baru")).matrix).toMatchObject({ col: NEXT, row: 8, state: "linked" });
+    const item = await byTitle("Rekap Kegiatan Bulanan");
+    expect(item.designers?.map((d) => d.name)).toEqual(["Naura", "Fadli", laras.name].map((x) => expect.stringContaining(x)));
+    expect((await sync()).entries).toEqual([]);
+  });
+
+  it("keeps two requests with the same title apart when a block shifts sideways", async () => {
+    const twin = (row: number, date: string, status: string) =>
+      line(["Cerita Alumni", "Cerita", "DCM", "Lia", null, ">>Link<<", "[IG] Story", d("2026-01-03"), d(date), status], B2).forEach((c, i) => c && fake.set(CONTENT, row, i, c));
+    twin(10, "2026-01-20", "OnGoing");
+    await sync();
+    twin(9, "2026-02-11", "Done");
+    await sync();
+    const twins = async () => (await requests()).filter((r) => r.title === "Cerita Alumni").map((r) => [r.id, r.publishDate, r.status]);
+    const before = await twins();
+    expect(before).toHaveLength(2);
+    insertTeamColumn();
+    expect((await sync()).counts).toMatchObject({ pulled: 0, missing: 0, created: 0 });
+    expect(await twins()).toEqual(before);
+  });
+
+  it("writes the short names when Google reports no dropdown for the column", async () => {
+    insertTeamColumn();
+    await sync();
+    await assign("Poster Lomba", [admin.id, laras.id]);
+    await sync();
+    expect([lead(9), team(9)]).toEqual(["Naura", "Naura, Dwi Laras"]);
+    expect((await sync()).entries).toEqual([]);
+    expect(await ids("Poster Lomba")).toEqual([admin.id, laras.id]);
+  });
+
+  it("keeps the old lead in the team when the matrix swaps PJ Desain", async () => {
+    insertTeamColumn();
+    await sync();
+    await assign("Poster Lomba", [admin.id, laras.id]);
+    await sync();
+    fake.set(CONTENT, 9, LEAD, t("Dwi Laras"));
+    await sync();
+    expect(await ids("Poster Lomba")).toEqual([laras.id, admin.id]);
+    expect(team(9)).toBe("Naura, Dwi Laras");
+    fake.set(CONTENT, 9, LEAD, { v: null });
+    await sync();
+    expect(new Set(await ids("Poster Lomba"))).toEqual(new Set([laras.id, admin.id]));
+    expect(team(9)).toBe("Naura, Dwi Laras");
+    expect((await sync()).entries).toEqual([]);
+  });
+
+  it("replaces the lead when only PJ Desain is filled in", async () => {
+    insertTeamColumn();
+    await sync();
+    fake.set(CONTENT, 8, LEAD, t("Dwi Laras"));
+    const status = await sync();
+    expect(status.counts.conflicts).toBe(0);
+    expect(await ids("Rekap Kegiatan Bulanan")).toEqual([laras.id]);
+    fake.set(CONTENT, 8, LEAD, { v: null });
+    await sync();
+    expect(await ids("Rekap Kegiatan Bulanan")).toEqual([]);
+  });
+
+  it("keeps designers the dropdown doesn't have", async () => {
+    insertTeamColumn();
+    await sync();
+    for (const wanted of [[admin.id, kirana.id], [laras.id, kirana.id], [kirana.id], [kirana.id, laras.id]]) {
+      await assign("Poster Lomba", wanted);
+      for (let i = 0; i < 3; i++) await sync();
+      expect(await ids("Poster Lomba")).toEqual(wanted);
+    }
+    await appRequest({ title: "Dari Aplikasi", submittedAt: "2025-12-05T03:00:00.000Z", publishDate: "2025-12-22" });
+    await assign("Dari Aplikasi", [admin.id, kirana.id]);
+    for (let i = 0; i < 3; i++) await sync();
+    expect(await ids("Dari Aplikasi")).toEqual([admin.id, kirana.id]);
+  });
+
+  it("clears both columns when the app takes every designer out", async () => {
+    insertTeamColumn();
+    await sync();
+    await assign("Poster Lomba", [admin.id, laras.id]);
+    await sync();
+    await assign("Poster Lomba", []);
+    await sync();
+    expect([lead(9), team(9)]).toEqual(["", ""]);
+    expect((await sync()).entries).toEqual([]);
+    expect(await ids("Poster Lomba")).toEqual([]);
+  });
+
+  it("keeps the accounts when a short name stops pointing to one of them", async () => {
+    insertTeamColumn();
+    await sync();
+    await assign("Poster Lomba", [admin.id, laras.id]);
+    await sync();
+    await addAdmin("Naura Dua");
+    await addAdmin("Dwi Laras Kedua");
+    expect((await sync()).counts).toMatchObject({ pulled: 0, pushed: 0 });
+    expect(await ids("Poster Lomba")).toEqual([admin.id, laras.id]);
+    await store.updateUser(laras.id, null, (cur) => ({ next: { ...cur, role: "requester" } }));
+    expect((await sync()).counts).toMatchObject({ pulled: 0, pushed: 0 });
+    fake.set(CONTENT, 9, TEAM, t("Naura, Dwi Laras, Fadli"));
+    await sync();
+    expect((await ids("Poster Lomba"))!.slice(0, 2)).toEqual([admin.id, laras.id]);
+    expect((await byTitle("Poster Lomba")).designers).toHaveLength(3);
+  });
+
+  it("links PJ Desain to the same account as Tim Desain would", async () => {
+    insertTeamColumn();
+    await sync();
+    fake.set(CONTENT, 9, LEAD, t("Dwi Laras"));
+    await sync();
+    expect((await byTitle("Poster Lomba")).designerId).toBe(laras.id);
+  });
+
+  it("survives a cell full of text and a comma in an account's name", async () => {
+    insertTeamColumn();
+    await sync();
+    fake.set(CONTENT, 9, TEAM, t(Array.from({ length: 4000 }, (_, i) => `orang ${i}`).join(", ")));
+    await sync();
+    expect((await byTitle("Poster Lomba")).designers!.length).toBeLessThanOrEqual(100);
+    expect((await sync()).entries).toEqual([]);
+    const titled = await addAdmin("Tania Sari, S.Ds");
+    fake.tab(CONTENT).rules = {};
+    await store.saveSetting("org", { ...DEFAULT_ORG, sheetUrl: `https://docs.google.com/spreadsheets/d/1MatrixComma${String(n).padStart(4, "0")}000000000000000000000000/edit` }, "test");
+    await assign("Live Report Kunjungan", [admin.id, titled.id]);
+    for (let i = 0; i < 3; i++) await sync();
+    expect(await ids("Live Report Kunjungan")).toEqual([admin.id, titled.id]);
+  });
+});

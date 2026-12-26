@@ -106,7 +106,9 @@ function chosenDesigners(rows: string[]): string[] {
  * to add one more and a button to take one out. The first one is the lead ("PJ Desain").
  */
 function DesignerPicker({ team, req, rows, onChange, placeholder, optional }: { team: PublicUser[]; req: RequestItem; rows: string[]; onChange: (rows: string[]) => void; placeholder: string; optional?: boolean }) {
-  const options = staffOptions(team, "design");
+  // Someone already on the request who is no longer an active admin stays until taken out here.
+  const gone = designersOf(req).filter((d) => d.id && !team.some((u) => u.id === d.id));
+  const options = [...staffOptions(team, "design"), ...gone.map((d) => ({ value: d.id, label: `${d.name} (sudah bukan admin)` }))];
   // Names from the Content Matrix that match no account can't be picked here; say what saving does to them.
   const unmatched = designersOf(req).filter((d) => !d.id);
   const set = (i: number, v: string) => onChange(rows.map((r, j) => (j === i ? v : r)));
@@ -129,9 +131,11 @@ function DesignerPicker({ team, req, rows, onChange, placeholder, optional }: { 
                 options={[{ value: "", label: placeholder }, ...options.filter((o) => o.value === id || !rows.includes(o.value))]}
               />
             </div>
-            {(rows.length > 1 || id) && <IconButton label={`Hapus desainer ${i + 1}`} variant="ghost" size={44} onClick={() => remove(i)}>
+            {(rows.length > 1 || id) && (
+              <IconButton label={`Hapus desainer ${i + 1}`} variant="ghost" size={44} onClick={() => remove(i)}>
                 <X className="size-4" aria-hidden />
-              </IconButton>}
+              </IconButton>
+            )}
           </div>
         ))}
       </div>

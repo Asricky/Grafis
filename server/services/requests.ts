@@ -83,15 +83,21 @@ function staff(snapshot: Snapshot, id: string | undefined, label: string): User 
  * The designers an admin asked for, as accounts. `ids` is the whole list from a client that knows
  * about several designers; `single` is the one id an older client sends, which only replaces the
  * first designer and keeps the others. Returns null when the request says nothing about designers.
+ * Someone already on the request may stay after leaving DCM, so the rest of the team can still change.
  */
 function wantedDesigners(snapshot: Snapshot, cur: RequestItem, ids: string[] | undefined, single: string | undefined): Assignee[] | null {
+  const now = designersOf(cur);
   const pick = (id: string): Assignee => {
+    const stays = now.find((d) => d.id === id);
+    if (stays && snapshot.users.find((l) => l.item.id === id)?.item.role !== "admin") return stays;
     const u = staff(snapshot, id, "Desainer")!;
     return { id: u.id, name: u.name };
   };
   if (ids !== undefined) return ids.map(pick);
-  if (single === undefined) return null;
-  const rest = designersOf(cur).slice(1);
+  // An older client sends its one id with every save. Unchanged says nothing, also when the first
+  // designer is only a name from the matrix (no id).
+  if (single === undefined || single === cur.designerId) return null;
+  const rest = now.slice(1);
   return single ? [pick(single), ...rest.filter((d) => d.id !== single)] : rest;
 }
 

@@ -17,7 +17,8 @@ type DesignerFields = Pick<RequestItem, "designerId" | "designerName" | "designe
  */
 export function designersOf(r: DesignerFields): Assignee[] {
   const lead: Assignee | null = r.designerId || r.designerName ? { id: r.designerId, name: r.designerName } : null;
-  const list = (r.designers ?? []).filter((d) => d && (d.id || d.name));
+  // The column is JSON in a sheet people can open: skip anything that isn't a designer.
+  const list = (Array.isArray(r.designers) ? r.designers : []).filter((d) => d && typeof d.id === "string" && typeof d.name === "string" && (d.id || d.name));
   if (!lead) return [];
   const same = (d: Assignee) => (lead.id ? d.id === lead.id : !d.id && d.name === lead.name);
   return [lead, ...list.filter((d) => !same(d))];

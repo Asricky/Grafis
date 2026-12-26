@@ -304,8 +304,7 @@ function sheetCanon(row: MatrixRow, block: MatrixBlock, field: MatrixField, ctx:
     case "design_team": {
       // PJ Desain counts as part of the team, so a Tim Desain cell left empty (every row from
       // before the column existed) doesn't read as "no designers".
-      const lead = norm(cleanName(cellText(row.cells.designer)));
-      return teamCanon(ctx.users, [...(lead ? [lead] : []), ...chips(text)].map((c) => ({ id: "", name: c })));
+      return sheetTeam(ctx.users, cellText(row.cells.designer), text, []);
     }
     case "department":
       return text ? (ctx.resolveDept(text) ?? text) : "";
@@ -394,19 +393,26 @@ function staffByName(users: User[], name: string): User | undefined {
 // "?<name>" for one that doesn't. Order doesn't count, so the app keeps its first designer. On the
 // sheet the set is PJ Desain plus the Tim Desain chips.
 
+/** Names read from one Tim Desain cell. Far above any real team: a pasted text must not grow past what one stored cell holds. */
+const MAX_CHIPS = 50;
+
 /** The chips of a multi-select cell. Sheets writes them as "A, B". */
 export function chips(text: string): string[] {
-  return text
+  const names = text
     .split(/[,;\n]/)
-    .map((c) => norm(cleanName(c)))
+    .map((c) => norm(cleanName(norm(c))))
     .filter(Boolean);
+  return [...new Set(names)].slice(0, MAX_CHIPS);
 }
+
+/** A name's words. Commas split too: a chip can't hold one, an account ("Tania Sari, S.Ds") can. */
+const words = (s: string) => lower(s).split(/[\s,;]+/).filter(Boolean);
 
 /** Whether `short` is the full name or a run of whole words in it: "Dwi Laras" in "Ayu Dwi Laras Putri". */
 export function nameHas(full: string, short: string): boolean {
-  const f = lower(full).split(" ");
-  const w = lower(short).split(" ");
-  if (!w[0]) return false;
+  const f = words(full);
+  const w = words(short);
+  if (!w.length) return false;
   for (let i = 0; i + w.length <= f.length; i++) if (w.every((x, j) => f[i + j] === x)) return true;
   return false;
 }
@@ -437,6 +443,26 @@ function teamCanon(users: User[], list: Assignee[]): string {
   return [...new Set(list.map((d) => teamKey(users, d)))].sort().join(",");
 }
 
+/**
+ * The team a matrix row names: PJ Desain plus the Tim Desain chips. `known` are the request's own
+ * designers, now and at the last sync. A chip that fits one of them means that person, so a second
+ * "Naura" joining DCM or a designer leaving it doesn't read as an edit in the matrix.
+ */
+function sheetTeam(users: User[], lead: string, team: string, known: Assignee[]): string {
+  const keyOf = (name: string) => {
+    const fits = new Set(known.filter((d) => nameHas(d.name, name) || nameHas(users.find((u) => !!d.id && u.id === d.id)?.name ?? "", name)).map((d) => teamKey(users, d)));
+    return fits.size === 1 ? [...fits][0]! : teamKey(users, { id: "", name });
+  };
+  const first = norm(cleanName(norm(lead)));
+  return [...new Set([...(first ? [first] : []), ...chips(team)].map(keyOf))].sort().join(",");
+}
+
+/** The accounts named in stored team values ("@<id>"). */
+function teamAccounts(users: User[], ...canons: Array<string | undefined>): Assignee[] {
+  const ids = canons.flatMap((c) => (c ?? "").split(",")).filter((k) => k.startsWith("@")).map((k) => k.slice(1));
+  return ids.map((id) => ({ id, name: users.find((u) => u.id === id)?.name ?? "" }));
+}
+
 /** The dropdown choice that stands for a designer: their full name, or the longest choice their name holds. */
 function chipFor(d: Assignee, options: MatrixOptions | undefined): string | null {
   const values = options?.values ?? [];
@@ -444,17 +470,20 @@ function chipFor(d: Assignee, options: MatrixOptions | undefined): string | null
   if (exact) return exact;
   const held = values.filter((o) => nameHas(d.name, o)).sort((a, b) => b.length - a.length);
   if (held[0]) return held[0];
-  return options?.strict ? null : d.name;
+  // A comma would read back as two people.
+  return options?.strict ? null : norm(d.name.replace(/[,;]/g, " "));
 }
 
 const NAME_KEYS = {
-  designer: ["designerId", "designerName"],
   social: ["socialId", "socialName"],
   pic: ["picId", "picName"],
 } as const;
 
-/** The change a matrix value makes to the request. An empty patch means the app can't hold it. */
-function toApp(item: RequestItem, field: MatrixField, value: string, ctx: SyncContext): Partial<RequestItem> {
+/**
+ * The change a matrix value makes to the request. An empty patch means the app can't hold it, or
+ * holds it already. `hasTeam`: the row's block has a Tim Desain column.
+ */
+function toApp(item: RequestItem, field: MatrixField, value: string, ctx: SyncContext, hasTeam = false): Partial<RequestItem> {
   switch (field) {
     case "title":
       return value ? { title: value.slice(0, 200) } : {};
@@ -484,10 +513,13 @@ function toApp(item: RequestItem, field: MatrixField, value: string, ctx: SyncCo
       return statusToApp(item, value, ctx);
     case "designer": {
       // "PJ Desain" names the first designer; the rest of the team stays.
-      const u = staffByName(ctx.users, value);
-      const lead: Assignee[] = value ? [{ id: u?.id ?? "", name: value.slice(0, 120) }] : [];
-      const rest = designersOf(item).slice(1).filter((d) => !(u && d.id === u.id));
-      return designersPatch(withDesigners(item, [...lead, ...rest]));
+      const now = designersOf(item);
+      const fits = now.filter((d) => nameHas(d.name, value));
+      const id = (fits.length === 1 ? fits[0]!.id : "") || designerAccount(ctx.users, value)?.id || "";
+      const lead: Assignee[] = value ? [{ id, name: value.slice(0, 120) }] : [];
+      // With a Tim Desain column the old lead may still be on the team; that column decides.
+      const rest = (hasTeam ? now : now.slice(1)).filter((d) => (d.id ? d.id !== id : lower(d.name) !== lower(value)));
+      return designersPatch(item, [...lead, ...rest]);
     }
     case "design_team": {
       // Keep the app's order for designers still on the team, so its first designer stays first.
@@ -500,12 +532,11 @@ function toApp(item: RequestItem, field: MatrixField, value: string, ctx: SyncCo
             return { id: "", name: t.slice(1) };
           })
         : [];
-      const key = (d: Assignee) => teamKey(ctx.users, d);
-      const now = designersOf(item);
-      const keys = new Set(wanted.map(key));
-      const kept = now.filter((d) => keys.has(key(d)));
-      const added = wanted.filter((d) => !kept.some((k) => key(k) === key(d)));
-      return designersPatch(withDesigners(item, [...kept, ...added]));
+      // A chip that fits several accounts still stands for the ones already on the request.
+      const same = (d: Assignee, w: Assignee) => teamKey(ctx.users, d) === teamKey(ctx.users, w) || (!w.id && nameHas(d.name, w.name));
+      const kept = designersOf(item).filter((d) => wanted.some((w) => same(d, w)));
+      const added = wanted.filter((w) => !kept.some((d) => same(d, w)));
+      return designersPatch(item, [...kept, ...added]);
     }
     case "social":
     case "pic": {
@@ -520,7 +551,10 @@ function toApp(item: RequestItem, field: MatrixField, value: string, ctx: SyncCo
   }
 }
 
-function designersPatch(r: Pick<RequestItem, "designerId" | "designerName" | "designers">): Partial<RequestItem> {
+/** The fields that make `list` the request's designers; nothing when they already are. */
+function designersPatch(item: RequestItem, list: Assignee[]): Partial<RequestItem> {
+  const r = withDesigners(item, list);
+  if (JSON.stringify(designersOf(r)) === JSON.stringify(designersOf(item))) return {};
   return { designerId: r.designerId, designerName: r.designerName, designers: r.designers ?? [] };
 }
 
@@ -629,11 +663,15 @@ function sheetValue(
         if (chip === null) return { skip: `"${d.name}" tidak ada di dropdown ${FIELD_NAME[field]}` };
         if (!written.includes(chip)) written.push(chip);
       }
-      const text = written.join(", ");
-      // The written chips include the first designer, who is also PJ Desain.
-      return { value: { t: "text", v: text }, canon: teamCanon(ctx.users, chips(text).map((c) => ({ id: "", name: c }))) };
+      // The planner works out how the row reads back (sheetTeam), since PJ Desain counts too.
+      return { value: { t: "text", v: written.join(", ") }, canon: a };
     }
-    case "designer":
+    case "designer": {
+      if (!a) return clear;
+      const chip = chipFor({ id: item.designerId, name: a }, options);
+      if (chip === null) return { skip: `pilihan "${a}" tidak ada di dropdown ${FIELD_NAME[field]}` };
+      return { value: { t: "text", v: chip }, canon: norm(cleanName(chip)) };
+    }
     case "social":
     case "pic": {
       if (!a) return clear;
@@ -764,8 +802,20 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
     counts: { linked: 0, pulled: 0, pushed: 0, created: 0, appended: 0, missing: 0, removed: 0, conflicts: 0 },
   };
   const blockOf = (r: MatrixRow) => sheet.blocks[r.block]!;
+  // Google reports no dropdown for a multi-select column: Tim Desain takes PJ Desain's choices then.
+  const optionsOf = (b: MatrixBlock, f: MatrixField) => {
+    const at = (field: MatrixField) => (b.cols[field] === undefined ? undefined : input.options[optionKey(b.tab, b.cols[field]!)]);
+    return at(f) ?? (f === "design_team" ? at("designer") : undefined);
+  };
   const fieldsOf = (b: MatrixBlock) => SYNC_FIELDS.filter((f) => b.cols[f] !== undefined);
   const byKey = new Map(sheet.rows.map((r) => [rowKey(r.tab, r.col, r.row), r]));
+  // Where a link points. A column added to an earlier block pushes the later ones aside, so a link
+  // to a column where no block starts any more means the block that starts nearest to it.
+  const rowAt = (m: MatrixLink) => {
+    const starts = sheet.blocks.filter((b) => b.tab === m.tab).map((b) => b.start);
+    const near = starts.filter((s) => Math.abs(s - m.col) <= 7).sort((x, y) => Math.abs(x - m.col) - Math.abs(y - m.col))[0];
+    return byKey.get(rowKey(m.tab, starts.includes(m.col) ? m.col : (near ?? m.col), m.row));
+  };
   const claimed = new Map<MatrixRow, RequestItem>();
   const pairs: Array<{ item: RequestItem; row: MatrixRow; first: boolean }> = [];
   const lost: RequestItem[] = [];
@@ -793,7 +843,7 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
   let rest: RequestItem[] = [];
   for (const item of linked) {
     const m = item.matrix!;
-    const row = byKey.get(rowKey(m.tab, m.col, m.row));
+    const row = rowAt(m);
     const title = row ? titleOf(row) : "";
     if (row && !claimed.has(row) && (briefOf(row) === input.appUrl(item.id) || (!!title && title === m.s.title))) {
       claimed.set(row, item);
@@ -822,7 +872,7 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
   rest = [];
   for (const item of moved) {
     const m = item.matrix!;
-    const row = byKey.get(rowKey(m.tab, m.col, m.row));
+    const row = rowAt(m);
     if (row && !claimed.has(row)) {
       const b = blockOf(row);
       const others: MatrixField[] = ["program", "department", "pj", "submitted", "publish", "format"];
@@ -918,8 +968,10 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
     nextRow.set(b, row);
     const s: Partial<Record<MatrixField, string>> = {};
     const a: Partial<Record<MatrixField, string>> = {};
+    const written = { designer: "", design_team: "" };
     for (const f of fieldsOf(block)) {
-      const out = sheetValue(item, f, input.options[optionKey(block.tab, block.cols[f]!)], ctx);
+      const out = sheetValue(item, f, optionsOf(block, f), ctx);
+      if (!("skip" in out) && out.value.t === "text" && (f === "designer" || f === "design_team")) written[f] = out.value.v;
       const appValue = appCanon(item, f, ctx);
       if ("skip" in out) {
         s[f] = "";
@@ -928,6 +980,7 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
         if (out.value.t !== "clear") plan.writes.push({ tab: block.tab, row, col: block.cols[f]!, value: out.value });
         s[f] = out.canon;
       }
+      if (f === "design_team") s[f] = sheetTeam(ctx.users, written.designer, written.design_team, designersOf(item));
       if (appValue !== s[f]) a[f] = appValue;
     }
     const link: MatrixLink = { sid: sheet.sid, tab: block.tab, col: block.start, row, state: "linked", s, ...(Object.keys(a).length ? { a } : {}), at: now };
@@ -986,8 +1039,14 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
     const writesBefore = plan.writes.length;
     const entriesBefore = plan.entries.length;
     let appCancelled = false;
+    // What PJ Desain says once this run's writes are in.
+    let leadText = cellText(row.cells.designer);
 
     for (const f of fieldsOf(block)) {
+      if (f === "design_team") {
+        mergeTeam();
+        continue;
+      }
       const sv = sheetCanon(row, block, f, ctx);
       const av = appCanon(working, f, ctx);
       const sb = base.s[f] ?? "";
@@ -996,7 +1055,7 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
       const appChanged = av !== ab;
       if (sheetChanged && (!appChanged || sv !== av)) {
         // The matrix changed (and wins a clash): copy its value into the app.
-        const patch = toApp(working, f, sv, ctx);
+        const patch = toApp(working, f, sv, ctx, block.cols.design_team !== undefined);
         if (!sameValues(patch, working)) {
           if (f === "status" && patch.status && patch.status !== working.status) statusFrom = working.status;
           working = { ...working, ...patch };
@@ -1009,12 +1068,13 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
       } else if (appChanged && !sheetChanged) {
         if (f === "status" && av === "cancel") appCancelled = true;
         // The app changed: write its value into the matrix.
-        const out = sheetValue(working, f, input.options[optionKey(block.tab, block.cols[f]!)], ctx);
+        const out = sheetValue(working, f, optionsOf(block, f), ctx);
         if ("skip" in out) {
           plan.entries.push({ type: "issue", requestId: item.id, code: item.code, title: item.title, detail: `Tidak ditulis ke matrix: ${out.skip}` });
           s[f] = sv;
         } else {
           plan.writes.push({ tab: block.tab, row: row.row, col: block.cols[f]!, value: out.value });
+          if (f === "designer") leadText = out.value.t === "text" ? out.value.v : "";
           s[f] = out.canon;
           pushed.push(f);
         }
@@ -1075,6 +1135,57 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
       plan.entries.push({ type: "push", requestId: item.id, code: item.code, title: item.title, detail: `Ke matrix: ${pushed.map((f) => FIELD_NAME[f]).join(", ")}` });
       plan.counts.pushed++;
     }
+
+    /**
+     * The team is read from two cells, PJ Desain and Tim Desain, so it can't be merged like the
+     * other fields: this run may already have pulled or written PJ Desain. Changes are judged
+     * against the request as it was, and the new base is what both cells say after the writes.
+     */
+    function mergeTeam() {
+      const f = "design_team";
+      const cell = cellText(row.cells[f]);
+      const known = [...designersOf(item), ...teamAccounts(ctx.users, base.s[f], base.a[f])];
+      const read = (lead: string, team: string) => sheetTeam(ctx.users, lead, team, known);
+      const sv = read(cellText(row.cells.designer), cell);
+      const av = appCanon(item, f, ctx);
+      let sb = base.s[f];
+      let ab = base.a[f] ?? sb;
+      if (sb === undefined) {
+        // Linked before the matrix had this column: only a filled-in cell says something new.
+        const fresh = chips(cell).length > 0 && sv !== av;
+        sb = fresh ? "\u0000sheet" : sv;
+        ab = fresh || sv === av ? av : "\u0000app";
+      }
+      let text = cell;
+      if (sv !== sb) {
+        const target = read(leadText, cell);
+        const patch = toApp(working, f, target, ctx);
+        if (!sameValues(patch, working)) {
+          working = { ...working, ...patch };
+          pulled.push(f);
+        }
+        if (av !== ab && target !== av) conflicts.push(f);
+      } else if (av !== ab) {
+        const out = sheetValue(working, f, optionsOf(block, f), ctx);
+        if ("skip" in out) {
+          plan.entries.push({ type: "issue", requestId: item.id, code: item.code, title: item.title, detail: `Tidak ditulis ke matrix: ${out.skip}` });
+        } else {
+          plan.writes.push({ tab: block.tab, row: row.row, col: block.cols[f]!, value: out.value });
+          text = out.value.t === "text" ? out.value.v : "";
+          pushed.push(f);
+        }
+      }
+      known.push(...designersOf(working));
+      s[f] = read(leadText, text);
+      const after = appCanon(working, f, ctx);
+      if (after !== s[f]) a[f] = after;
+      // A team pulled in can bring a new first designer. That isn't an app edit to write to PJ Desain.
+      if (pulled.includes(f) && s.designer !== undefined) {
+        const first = appCanon(working, "designer", ctx);
+        if (first !== s.designer) a.designer = first;
+        else delete a.designer;
+      }
+    }
   }
 
   /**
@@ -1089,7 +1200,7 @@ export function planMatrixSync(input: PlanInput): SyncPlan {
     const s: Partial<Record<MatrixField, string>> = {};
     const a: Partial<Record<MatrixField, string>> = {};
     for (const f of fieldsOf(block)) {
-      const sv = sheetCanon(row, block, f, ctx);
+      const sv = f === "design_team" ? sheetTeam(ctx.users, cellText(row.cells.designer), cellText(row.cells[f]), designersOf(item)) : sheetCanon(row, block, f, ctx);
       const av = appCanon(item, f, ctx);
       s[f] = sv;
       a[f] = av;

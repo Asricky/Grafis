@@ -109,7 +109,8 @@ async function readMeta(api: MatrixApi, sid: string, fresh = false): Promise<Met
 async function readOptions(api: MatrixApi, sid: string, blocks: MatrixBlock[]): Promise<Record<string, MatrixOptions>> {
   const tabs = new Map<string, number>();
   for (const b of blocks) tabs.set(b.tab, b.headerRow);
-  const key = [...tabs].map(([t, h]) => `${t}:${h}`).join("|");
+  // The choices are kept per column, so a column added or moved asks for them again.
+  const key = blocks.map((b) => `${b.tab}:${b.headerRow}:${Object.entries(b.cols).join(";")}`).join("|");
   const hit = optionCache.get(sid);
   if (hit && hit.key === key && Date.now() - hit.at < META_TTL) return hit.options;
 
