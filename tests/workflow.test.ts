@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Status } from "../shared/constants";
-import { availableActions, can, canEdit, nextStatus, trackFor, trackPosition } from "../shared/workflow";
+import { availableActions, can, canEdit, designersOf, isDesignerOf, nextStatus, trackFor, trackPosition, withDesigners } from "../shared/workflow";
 
 const owner = { id: "u-owner", role: "requester" as const };
 const other = { id: "u-other", role: "requester" as const };
@@ -79,5 +79,28 @@ describe("editing and the track", () => {
     expect(trackPosition(req("done"))).toBe(4);
     expect(trackPosition(req("rejected"))).toBe(-1);
     expect(trackPosition(req("ready", { service: "upload_only" }))).toBe(2);
+  });
+});
+
+describe("designers", () => {
+  const a = { id: "u-a", name: "Desainer A" };
+  const b = { id: "u-b", name: "Desainer B" };
+
+  it("reads a request saved before the list existed", () => {
+    expect(designersOf({ designerId: "u-a", designerName: "Desainer A" })).toEqual([a]);
+    expect(designersOf({ designerId: "", designerName: "" })).toEqual([]);
+  });
+
+  it("keeps the first designer in designerId and drops repeats", () => {
+    const r = withDesigners({ designerId: "", designerName: "", designers: [] }, [b, a, { ...b }]);
+    expect(r).toMatchObject({ designerId: "u-b", designerName: "Desainer B", designers: [b, a] });
+    expect(designersOf(r)).toEqual([b, a]);
+    expect(isDesignerOf(r, "u-a")).toBe(true);
+    expect(isDesignerOf(r, "u-c")).toBe(false);
+    expect(withDesigners(r, [])).toMatchObject({ designerId: "", designerName: "", designers: [] });
+  });
+
+  it("puts a lead set on its own (an older client) first", () => {
+    expect(designersOf({ designerId: "u-a", designerName: "Desainer A", designers: [b, a] })).toEqual([a, b]);
   });
 });

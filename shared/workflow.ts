@@ -3,7 +3,49 @@
 // 6 revision loops back to design, 7 upload.
 
 import type { Role, Status } from "./constants";
-import type { RequestItem } from "./types";
+import type { Assignee, RequestItem } from "./types";
+
+// ---------------------------------------------------------------------------
+// Designers. A request can have any number; designerId/designerName hold the first.
+
+type DesignerFields = Pick<RequestItem, "designerId" | "designerName" | "designers">;
+
+/**
+ * Every designer on a request, the first one first. A row saved before multiple designers has only
+ * designerId/designerName. If something set those alone since (an older client, the matrix's
+ * "PJ Desain" column), that person leads and the rest of the list stays behind them.
+ */
+export function designersOf(r: DesignerFields): Assignee[] {
+  const lead: Assignee | null = r.designerId || r.designerName ? { id: r.designerId, name: r.designerName } : null;
+  const list = (r.designers ?? []).filter((d) => d && (d.id || d.name));
+  if (!lead) return [];
+  const same = (d: Assignee) => (lead.id ? d.id === lead.id : !d.id && d.name === lead.name);
+  return [lead, ...list.filter((d) => !same(d))];
+}
+
+/** The ids of a request's designers who have an account. */
+export function designerIdsOf(r: DesignerFields): string[] {
+  return designersOf(r)
+    .map((d) => d.id)
+    .filter(Boolean);
+}
+
+/** Sets the whole designer list, keeping designerId/designerName on the first. Drops repeats. */
+export function withDesigners<T extends DesignerFields>(r: T, list: Assignee[]): T {
+  const seen = new Set<string>();
+  const clean = list.filter((d) => {
+    const key = d.id || `name:${d.name.trim().toLowerCase()}`;
+    if (!d.id && !d.name.trim()) return false;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { ...r, designers: clean, designerId: clean[0]?.id ?? "", designerName: clean[0]?.name ?? "" };
+}
+
+export function isDesignerOf(r: DesignerFields, userId: string): boolean {
+  return !!userId && designerIdsOf(r).includes(userId);
+}
 
 export const ACTIONS = [
   "accept",

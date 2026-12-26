@@ -12,6 +12,7 @@ import { Sheet } from "../components/Sheet";
 import { TopBar } from "../components/TopBar";
 import { Dropdown, type DropdownOption } from "../components/Dropdown";
 import { Button, ButtonLink, Card, Chips, cx, EmptyState, IconButton, Segmented, Toggle } from "../components/ui";
+import { designersOf, isDesignerOf } from "../../shared/workflow";
 
 type Sort = "new" | "old" | "date" | "date_desc";
 
@@ -76,7 +77,7 @@ function search(items: RequestItem[], q: string): RequestItem[] {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return items;
   return items.filter((r) => {
-    const hay = `${r.title} ${r.code} ${r.program} ${r.department} ${r.requesterName} ${r.designerName} ${r.format}`.toLowerCase();
+    const hay = `${r.title} ${r.code} ${r.program} ${r.department} ${r.requesterName} ${designersOf(r).map((d) => d.name).join(" ")} ${r.format}`.toLowerCase();
     return terms.every((t) => hay.includes(t));
   });
 }
@@ -152,7 +153,7 @@ export default function Requests() {
     let list = query.data ?? [];
     if (period) list = list.filter((r) => periodOf(r) === period);
     if (dept) list = list.filter((r) => r.department === dept);
-    if (onlyMine) list = list.filter((r) => r.picId === me.id || r.designerId === me.id || r.socialId === me.id);
+    if (onlyMine) list = list.filter((r) => r.picId === me.id || isDesignerOf(r, me.id) || r.socialId === me.id);
     return search(list, q);
   }, [query.data, period, dept, onlyMine, q, me.id]);
 

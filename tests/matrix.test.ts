@@ -8,7 +8,7 @@ import { gridFromSheetsApi, parseContentMatrix, type GridSheet } from "../shared
 import { labelMonths, readMatrix, statusCanon } from "../shared/matrix";
 import type { RequestItem, User } from "../shared/types";
 import { runMatrixSync, syncNow, type MatrixApi } from "../server/services/matrixSync";
-import { importRows, patchRequest } from "../server/services/requests";
+import { importRows, patchRequest, runAction } from "../server/services/requests";
 import { MemoryBackend, SheetsBackend, cellRuns } from "../server/store/backends";
 import { Store } from "../server/store/store";
 import { HttpError } from "../server/util";
@@ -727,6 +727,97 @@ describe("a matrix or a request that changes while the sync runs", () => {
     const poster = await byTitle("Poster Lomba");
     expect(poster.briefUrl).toBe("");
     expect((await patchRequest(store, admin, poster.id, { version: poster.version, designerId: admin.id })).designerId).toBe(admin.id);
+  });
+});
+
+describe("more than one designer", () => {
+  const TEAM = HEADERS.length; // "Tim Desain", added after the last column of the first block
+  let second: User;
+
+  beforeEach(async () => {
+    await setup();
+    const base = { phone: "", avatarUrl: "", picDepartments: [], lastLoginAt: "", sessionEpoch: 0 };
+    second = await store.createUser({ ...base, email: "laras@dcm.test", name: "Ayu Dwi Laras Uji", role: "admin", status: "active", department: "DCM", teamRoles: ["design"] });
+    const tab = fake.tab(CONTENT);
+    tab.rows[5]![TEAM] = t("Tim Desain");
+    tab.rules[TEAM] = { values: ["Naura", "Dwi Laras", "Kirana"], strict: false };
+    // A sheet id of its own, so the dropdowns aren't served from an earlier test's cache.
+    await store.saveSetting("org", { ...DEFAULT_ORG, sheetUrl: `https://docs.google.com/spreadsheets/d/1MatrixTeamSheet${String(n).padStart(4, "0")}00000000000000000000/edit` }, "test");
+  });
+
+  it("saves every designer picked in the app, the first one as lead", async () => {
+    const poster = await byTitle("Poster Lomba");
+    const saved = await patchRequest(store, admin, poster.id, { version: poster.version, designerIds: [second.id, admin.id] });
+    expect(saved).toMatchObject({ designerId: second.id, designerName: second.name });
+    expect(saved.designers?.map((d) => d.id)).toEqual([second.id, admin.id]);
+    const acts = await store.activityFor(poster.id);
+    expect(acts.some((a) => a.type === "assigned" && a.message.includes(`Desainer: ${second.name}, ${admin.name}`))).toBe(true);
+    // An older client that sends one designerId replaces only the lead.
+    const lead = await patchRequest(store, admin, poster.id, { version: saved.version, designerId: admin.id });
+    expect(lead.designers?.map((d) => d.id)).toEqual([admin.id]);
+    const back = await patchRequest(store, admin, poster.id, { version: lead.version, designerIds: [admin.id, second.id] });
+    const swapped = await patchRequest(store, admin, poster.id, { version: back.version, designerId: second.id });
+    expect(swapped.designers?.map((d) => d.id)).toEqual([second.id]);
+  });
+
+  it("takes several designers when a request is accepted", async () => {
+    const made = await appRequest({});
+    const done = await runAction(store, admin, made.id, { action: "accept", version: made.version, assign: { picId: admin.id, designerIds: [admin.id, second.id] } });
+    expect(done.status).toBe("in_progress");
+    expect(done.designers?.map((d) => d.id)).toEqual([admin.id, second.id]);
+  });
+
+  it("refuses a designer who isn't a DCM admin", async () => {
+    const poster = await byTitle("Poster Lomba");
+    await expect(patchRequest(store, admin, poster.id, { version: poster.version, designerIds: [admin.id, pj.id] })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("leaves an empty Tim Desain column alone on the first run", async () => {
+    const status = await sync();
+    expect(status.counts).toMatchObject({ linked: 5, pulled: 0, pushed: 0 });
+    expect(fake.writes()).toBe(0);
+    expect((await byTitle("Rekap Kegiatan Bulanan")).designerName).toBe("Naura");
+    expect((await sync()).entries).toEqual([]);
+  });
+
+  it("reads the Tim Desain chips into the app", async () => {
+    await sync();
+    fake.set(CONTENT, 9, COL["PJ Desain"]!, t("Naura"));
+    fake.set(CONTENT, 9, TEAM, t("Naura, Dwi Laras, Kirana"));
+    await sync();
+    const item = await byTitle("Poster Lomba");
+    expect(item.designerId).toBe(admin.id);
+    // "Dwi Laras" is part of one account's name; "Kirana" matches no account and keeps its name.
+    expect(item.designers![0]).toEqual({ id: admin.id, name: "Naura" });
+    expect(item.designers).toHaveLength(3);
+    expect(item.designers).toEqual(expect.arrayContaining([{ id: second.id, name: second.name }, { id: "", name: "Kirana" }]));
+    expect(fake.writes()).toBe(0);
+    expect((await sync()).entries).toEqual([]);
+  });
+
+  it("writes the app's designers into Tim Desain with the dropdown's names", async () => {
+    await sync();
+    const poster = await byTitle("Poster Lomba");
+    await patchRequest(store, admin, poster.id, { version: poster.version, designerIds: [admin.id, second.id] });
+    const status = await sync();
+    expect(status.counts.pushed).toBe(1);
+    expect(fake.cell(CONTENT, 9, TEAM)?.v).toBe("Naura, Dwi Laras");
+    expect(fake.cell(CONTENT, 9, COL["PJ Desain"]!)?.v).toBe("Naura");
+    expect((await byTitle("Poster Lomba")).designers?.map((d) => d.id)).toEqual([admin.id, second.id]);
+    expect((await sync()).entries).toEqual([]);
+  });
+
+  it("drops a designer taken out of Tim Desain and keeps the lead", async () => {
+    await sync();
+    const poster = await byTitle("Poster Lomba");
+    await patchRequest(store, admin, poster.id, { version: poster.version, designerIds: [admin.id, second.id] });
+    await sync();
+    fake.set(CONTENT, 9, TEAM, t("Naura"));
+    await sync();
+    const item = await byTitle("Poster Lomba");
+    expect(item.designers?.map((d) => d.id)).toEqual([admin.id]);
+    expect(item.designerId).toBe(admin.id);
+    expect((await sync()).entries).toEqual([]);
   });
 });
 

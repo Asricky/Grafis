@@ -142,12 +142,23 @@ export const requestInputSchema = requestFields
   .superRefine(briefRules);
 export type RequestInput = z.infer<typeof requestInputSchema>;
 
+/**
+ * A request's designers. No limit of its own: every one must be a DCM admin, so the team's size is
+ * the limit. The cap only keeps a forged body from carrying thousands of ids.
+ */
+const designerIds = z
+  .array(z.string().trim().min(1).max(64))
+  .max(100, "Terlalu banyak desainer.")
+  .refine((ids) => new Set(ids).size === ids.length, { error: "Desainer yang sama dipilih dua kali." });
+
 export const requestPatchSchema = requestFields
   .partial()
   .extend({
     version: z.number().int().min(0),
     picId: z.string().max(64).optional(),
     designerId: z.string().max(64).optional(),
+    /** Every designer, in order. Wins over designerId, which older clients still send. */
+    designerIds: designerIds.optional(),
     socialId: z.string().max(64).optional(),
     status: z.enum(STATUSES).optional(),
     resultUrl: optionalUrl.optional(),
@@ -170,6 +181,7 @@ export const actionSchema = z.object({
     .object({
       picId: z.string().max(64).optional(),
       designerId: z.string().max(64).optional(),
+      designerIds: designerIds.optional(),
       socialId: z.string().max(64).optional(),
     })
     .optional(),

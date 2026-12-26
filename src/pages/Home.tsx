@@ -30,6 +30,7 @@ import { Button, buttonClass, ButtonLink, cx, IconButton, Notice, SectionLink, S
 import { Dropdown, type DropdownOption } from "../components/Dropdown";
 import { FormatIcon } from "../components/RequestBits";
 import { SearchDialog } from "../components/SearchDialog";
+import { isDesignerOf } from "../../shared/workflow";
 
 /** Every format, the content ones first and the rest after a divider. */
 const FORMAT_OPTIONS: DropdownOption[] = FORMATS.map((f, i) => ({
@@ -272,7 +273,7 @@ const STAT_STATUSES: Status[] = ["submitted", "in_progress", "in_review", "ready
 function myTasks(items: RequestItem[], meId: string): RequestItem[] {
   return items.filter(
     (r) =>
-      (r.designerId === meId && r.status === "in_progress") ||
+      (isDesignerOf(r, meId) && r.status === "in_progress") ||
       (r.socialId === meId && r.status === "ready") ||
       (r.picId === meId && (r.status === "submitted" || r.status === "in_review")),
   );

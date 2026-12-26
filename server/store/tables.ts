@@ -82,6 +82,7 @@ export const REQUESTS: TableDef<RequestItem> = {
     ["picName", "pic_name", "s"],
     ["designerId", "designer_id", "s"],
     ["designerName", "designer_name", "s"],
+    ["designers", "designers", "j"],
     ["socialId", "social_id", "s"],
     ["socialName", "social_name", "s"],
     ["briefUrl", "brief_url", "s"],
@@ -285,9 +286,9 @@ export const ALL_TABLES = [
   PROKER_HISTORY,
 ] as const;
 export const CORE_TABS = [USERS.name, REQUESTS.name, DEPARTMENTS.name, PROGRAMS.name, SETTINGS.name, CREDENTIALS.name, PUSH_DEVICES.name];
-export const SCHEMA_VERSION = "7";
+export const SCHEMA_VERSION = "8";
 
-const JSON_DEFAULT: Record<string, unknown> = { slides: [], references: [], policyFlags: [], meta: {}, value: null, matrix: null, changes: {} };
+const JSON_DEFAULT: Record<string, unknown> = { slides: [], references: [], policyFlags: [], meta: {}, value: null, matrix: null, changes: {}, designers: [] };
 
 function decodeCell(raw: unknown, type: ColType, key: string): unknown {
   const empty = raw === undefined || raw === null || raw === "";

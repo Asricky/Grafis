@@ -35,6 +35,7 @@ PJ cuma membuat request dan memantau prosesnya. Desain dan produksi tetap dikerj
 ### Kalau kamu tim DCM (admin)
 
 - Cek brief yang masuk, lalu terima, kembalikan, atau tolak.
+- Atur tim tiap request: satu PIC konten, satu sosmed, dan desainer sebanyak yang dibutuhkan (tekan **Tambah desainer**). Desainer pertama jadi PJ Desain.
 - Kirim hasil desain, tandai siap tayang, dan buka lagi request yang sudah selesai kalau perlu.
 - Lihat antrean, jadwal tayang, dan statistik request.
 - Atur pengguna (setujui akun baru, ubah peran, blokir, hapus akun), aturan, divisi, dan proker.
@@ -104,6 +105,7 @@ Sinkron ini mati sampai admin menyalakannya di halaman **Impor**. Sebelum menyal
 - Kalau baris dihapus dari matrix, request-nya ikut dibatalkan di aplikasi. Riwayatnya tetap ada, dan request aktif lagi kalau barisnya dikembalikan. Kalau lebih dari 5 baris hilang sekaligus, sinkron otomatis berhenti dan menunggu admin mengecek pratinjau.
 - Kalau request dibatalkan di aplikasi, barisnya dikosongkan dari matrix. Yang dikosongkan hanya kolom blok periode request itu, jadi blok periode lain di baris yang sama tidak tersentuh. Format dan dropdown-nya tetap. Kalau admin membuka lagi request itu, barisnya ditambahkan lagi di akhir bloknya.
 - Sinkron berjalan di latar setiap ada perubahan, dan paling sering sekali semenit saat aplikasi dibuka.
+- **PJ Desain** berisi desainer pertama, **Tim Desain** berisi semua desainer. Nama di dropdown Tim Desain (misalnya nama panggilan) dicocokkan ke akun admin DCM: nama lengkap yang sama, atau bagian dari nama lengkap kalau hanya cocok ke satu akun. Nama yang tidak cocok ke akun mana pun tetap tersimpan sebagai nama saja. Tim Desain yang kosong tidak menghapus desainer di aplikasi, karena PJ Desain ikut dihitung sebagai anggota tim.
 - Kolom nomor HP di matrix tidak pernah dibaca atau diisi. Isinya hanya ikut dikosongkan bersama barisnya saat request dibatalkan.
 
 ## Teknologi
@@ -168,7 +170,7 @@ Spreadsheet database berisi satu tab untuk tiap tabel. Tab dan kolom header yang
 |---|---|
 | `users` | Akun, peran, peran tim, divisi, status akun |
 | `credentials` | Hash kata sandi. Tidak pernah ikut terkirim bersama data akun. |
-| `requests` | Brief, jadwal, status, jumlah revisi, hasil, dan barisnya di Content Matrix |
+| `requests` | Brief, jadwal, status, tim (PIC, semua desainer, sosmed), jumlah revisi, hasil, dan barisnya di Content Matrix |
 | `activity` | Semua langkah yang terjadi pada sebuah request |
 | `departments` | Divisi dan nama lain yang dipakai untuknya |
 | `programs` | Proker dan divisinya |

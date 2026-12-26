@@ -43,6 +43,12 @@ export interface Slide {
   photos?: SlidePhoto[];
 }
 
+/** Someone on a request's DCM team: their account id (empty when only the name is known) and name. */
+export interface Assignee {
+  id: string;
+  name: string;
+}
+
 export interface LinkRef {
   label: string;
   url: string;
@@ -76,8 +82,14 @@ export interface RequestItem {
   requesterEmail: string;
   picId: string;
   picName: string;
+  /** The first designer, kept for the single-designer places (the matrix's "PJ Desain", the workflow). */
   designerId: string;
   designerName: string;
+  /**
+   * Every designer on the request, the first one equal to designerId/designerName. Missing or empty
+   * on rows saved before a request could have more than one: read it through `designersOf`.
+   */
+  designers?: Assignee[];
   socialId: string;
   socialName: string;
   resultUrl: string;

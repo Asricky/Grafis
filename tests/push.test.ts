@@ -219,6 +219,26 @@ describe("who hears about what", () => {
     expect(who(requestMessages(ready, { ...ready, status: "done" }, social, users))).toEqual([["Konten sudah tayang", [pj.id, designer.id]]]);
   });
 
+  it("tells every designer, and only a newly added one that they joined", () => {
+    const second = user("kirana", { teamRoles: ["design"] });
+    const all = [...users, second];
+    const one = req({ status: "in_progress", picId: picEkraf.id, socialId: social.id, designerId: designer.id, designers: [{ id: designer.id, name: designer.name }] });
+    const two = { ...one, designers: [{ id: designer.id, name: designer.name }, { id: second.id, name: second.name }] };
+    expect(who(requestMessages(one, two, picEkraf, all))).toEqual([["Kamu jadi desainer", [second.id]]]);
+    const review = { ...two, status: "in_review" as const };
+    expect(who(requestMessages(review, { ...review, status: "in_progress" }, pj, all, "Ganti foto"))).toEqual([["Revisi diminta", [designer.id, second.id]]]);
+    expect(who(requestMessages(review, { ...review, status: "ready" }, pj, all))).toEqual([
+      ["Siap tayang", [social.id]],
+      ["Desain kamu disetujui", [designer.id, second.id]],
+    ]);
+    // A designer who is no longer an admin hears nothing.
+    const demoted = all.map((u) => (u.id === second.id ? { ...u, role: "requester" as const } : u));
+    expect(who(requestMessages(review, { ...review, status: "ready" }, pj, demoted))).toEqual([
+      ["Siap tayang", [social.id]],
+      ["Desain kamu disetujui", [designer.id]],
+    ]);
+  });
+
   it("never tells the actor, a blocked account, or anyone twice", () => {
     const working = req({ status: "in_progress", designerId: designer.id, picId: picEkraf.id });
     const cancel = requestMessages(working, { ...working, status: "cancelled" }, pj, users);

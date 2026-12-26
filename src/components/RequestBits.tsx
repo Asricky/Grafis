@@ -37,6 +37,7 @@ import type { RequestItem } from "../../shared/types";
 import { due, fmtDayMonth, fmtRange, fmtWeekday } from "../lib/format";
 import { MiniTrack } from "./Track";
 import { Avatar, cx, Pill, Skeleton, StatusPill } from "./ui";
+import { designersOf } from "../../shared/workflow";
 
 type IconType = ComponentType<{ className?: string; strokeWidth?: number }>;
 
@@ -219,7 +220,7 @@ export function RequestCardSkeleton() {
 
 /** Dense row for the admin queue on wide screens. */
 export function RequestRow({ req, today, policy }: { req: RequestItem; today: string; policy: Policy }) {
-  const team = [req.picName, req.designerName, req.socialName].filter(Boolean);
+  const team = [req.picName, ...designersOf(req).map((d) => d.name), req.socialName].filter(Boolean);
   return (
     <Link
       to={`/requests/${req.id}`}

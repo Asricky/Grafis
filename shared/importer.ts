@@ -110,6 +110,8 @@ export type MatrixField =
   | "publish"
   | "status"
   | "designer"
+  /** "Tim Desain": every designer, a multi-select dropdown ("Bima, Dwi Laras"). */
+  | "design_team"
   | "social"
   | "result"
   | "post"
@@ -128,6 +130,7 @@ export function headerField(header: string, isFirst: boolean): MatrixField | nul
   if (h.includes("tanggal pengajuan")) return "submitted";
   if (h.includes("tanggal posting") || h.includes("tanggal upload")) return "publish";
   if (h.startsWith("status")) return "status";
+  if (h.includes("tim desain")) return "design_team";
   if (h.includes("pj desain")) return "designer";
   if (h.includes("pj sosmed")) return "social";
   if (h.includes("hasil desain")) return "result";

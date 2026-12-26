@@ -4,8 +4,8 @@ import { FORMAT_BY_CODE, STATUS_INFO, type Status } from "../../shared/constants
 import { todayWIB } from "../../shared/dates";
 import { blocking, checkRevision, checkSubmission, type PolicyIssue } from "../../shared/policy";
 import { briefRules, fieldErrors, requestFields, type ActionInput, type ImportRow, type RequestInput, type RequestPatch } from "../../shared/schemas";
-import type { Activity, PublicUser, RequestItem, User } from "../../shared/types";
-import { ACTION_SPEC, can, canEdit, isOwner, nextStatus } from "../../shared/workflow";
+import type { Activity, Assignee, PublicUser, RequestItem, User } from "../../shared/types";
+import { ACTION_SPEC, can, canEdit, designersOf, isOwner, nextStatus, withDesigners } from "../../shared/workflow";
 import type { Snapshot, Store } from "../store/store";
 import { HttpError, newId, nowIso } from "../util";
 
@@ -78,6 +78,28 @@ function staff(snapshot: Snapshot, id: string | undefined, label: string): User 
   if (!u || u.role !== "admin") throw new HttpError(400, `${label} harus anggota DCM (Admin).`);
   return u;
 }
+
+/**
+ * The designers an admin asked for, as accounts. `ids` is the whole list from a client that knows
+ * about several designers; `single` is the one id an older client sends, which only replaces the
+ * first designer and keeps the others. Returns null when the request says nothing about designers.
+ */
+function wantedDesigners(snapshot: Snapshot, cur: RequestItem, ids: string[] | undefined, single: string | undefined): Assignee[] | null {
+  const pick = (id: string): Assignee => {
+    const u = staff(snapshot, id, "Desainer")!;
+    return { id: u.id, name: u.name };
+  };
+  if (ids !== undefined) return ids.map(pick);
+  if (single === undefined) return null;
+  const rest = designersOf(cur).slice(1);
+  return single ? [pick(single), ...rest.filter((d) => d.id !== single)] : rest;
+}
+
+function sameDesigners(a: Assignee[], b: Assignee[]): boolean {
+  return a.length === b.length && a.every((d, i) => d.id === b[i]!.id && d.name === b[i]!.name);
+}
+
+const designerNames = (list: Assignee[]) => list.map((d) => d.name).join(", ");
 
 function departmentName(snapshot: Snapshot, name: string): string {
   const d = snapshot.departments.find((x) => x.name.toLowerCase() === name.trim().toLowerCase());
@@ -261,7 +283,6 @@ export async function patchRequest(store: Store, me: User, id: string, patch: Re
       const assigned: string[] = [];
       for (const [idKey, nameKey, label] of [
         ["picId", "picName", "PIC"],
-        ["designerId", "designerName", "Desainer"],
         ["socialId", "socialName", "Sosmed"],
       ] as const) {
         const value = patch[idKey];
@@ -270,6 +291,12 @@ export async function patchRequest(store: Store, me: User, id: string, patch: Re
         next[idKey] = u?.id ?? "";
         next[nameKey] = u?.name ?? "";
         assigned.push(`${label}: ${u?.name ?? "kosong"}`);
+      }
+      const designers = wantedDesigners(snapshot, cur, patch.designerIds, patch.designerId);
+      if (designers && !sameDesigners(designers, designersOf(cur))) {
+        Object.assign(next, withDesigners(next, designers));
+        // "Desainer:" is what the matrix sync looks for to tell an app edit (editedInApp).
+        assigned.splice(1, 0, `Desainer: ${designerNames(designers) || "kosong"}`);
       }
       if (assigned.length) acts.push(activity(cur, me, "assigned", { message: assigned.join(", ") }));
       for (const key of ["resultUrl", "postUrl"] as const) {
@@ -313,7 +340,6 @@ export async function runAction(store: Store, me: User, id: string, input: Actio
       case "accept": {
         for (const [idKey, nameKey, label] of [
           ["picId", "picName", "PIC"],
-          ["designerId", "designerName", "Desainer"],
           ["socialId", "socialName", "Sosmed"],
         ] as const) {
           const value = input.assign?.[idKey];
@@ -322,11 +348,14 @@ export async function runAction(store: Store, me: User, id: string, input: Actio
           next[idKey] = u?.id ?? "";
           next[nameKey] = u?.name ?? "";
         }
+        const designers = wantedDesigners(snapshot, cur, input.assign?.designerIds, input.assign?.designerId);
+        if (designers) Object.assign(next, withDesigners(next, designers));
         if (!next.picId) {
           next.picId = me.id;
           next.picName = me.name;
         }
-        const who = [next.designerName && `desainer ${next.designerName}`, next.socialName && `sosmed ${next.socialName}`].filter(Boolean);
+        const team = designerNames(designersOf(next));
+        const who = [team && `desainer ${team}`, next.socialName && `sosmed ${next.socialName}`].filter(Boolean);
         if (who.length) meta.assigned = who.join(", ");
         break;
       }

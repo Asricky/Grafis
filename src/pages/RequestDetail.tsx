@@ -27,7 +27,7 @@ import { whatsappLink } from "../../shared/links";
 import { photoUrl } from "../../shared/photos";
 import { isEscalated, isOverdue } from "../../shared/policy";
 import type { Activity, RequestItem } from "../../shared/types";
-import { ACTION_SPEC, isOwner, type Action } from "../../shared/workflow";
+import { ACTION_SPEC, designersOf, isOwner, type Action } from "../../shared/workflow";
 import { useSession } from "../app/session";
 import { activityVerb } from "../lib/activity";
 import { ApiError } from "../lib/api";
@@ -280,6 +280,7 @@ function TeamCard({
   url: string;
 }) {
   const ask = (name: string) => `Halo ${firstName(name)}, soal request ${req.code}: "${req.title}". ${url}`;
+  const designers = designersOf(req);
   return (
     <Card className="p-5">
       <h3 className="mb-4 text-title font-bold">Tim request ini</h3>
@@ -291,7 +292,14 @@ function TeamCard({
           message={`Halo ${firstName(req.requesterName)}, ini ${firstName(meName)} dari DCM soal request ${req.code}: "${req.title}". ${url}`}
         />
         <Person role={TEAM_ROLE_LABEL.pic} name={req.picName} phone={phoneOf(req.picId)} message={ask(req.picName)} />
-        {req.service === "design" && <Person role={TEAM_ROLE_LABEL.design} name={req.designerName} phone={isAdmin ? phoneOf(req.designerId) : undefined} message={ask(req.designerName)} />}
+        {req.service === "design" &&
+          (designers.length ? (
+            designers.map((d, i) => (
+              <Person key={d.id || d.name} role={designers.length > 1 ? `${TEAM_ROLE_LABEL.design} ${i + 1}` : TEAM_ROLE_LABEL.design} name={d.name} phone={isAdmin && d.id ? phoneOf(d.id) : undefined} message={ask(d.name)} />
+            ))
+          ) : (
+            <Person role={TEAM_ROLE_LABEL.design} name="" message="" />
+          ))}
         {req.kind === "content" && <Person role={TEAM_ROLE_LABEL.social} name={req.socialName} phone={isAdmin ? phoneOf(req.socialId) : undefined} message={ask(req.socialName)} />}
       </ul>
     </Card>

@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Plus, RefreshCw, X } from "lucide-react";
 import { STATUSES, STATUS_INFO, type Status, type TeamRole } from "../../shared/constants";
 import { todayWIB } from "../../shared/dates";
 import { blocking, checkRevision } from "../../shared/policy";
 import type { PublicUser, RequestItem } from "../../shared/types";
-import { ACTION_SPEC, nextStatus, type Action } from "../../shared/workflow";
+import { ACTION_SPEC, designersOf, nextStatus, type Action } from "../../shared/workflow";
 import { useSession } from "../app/session";
 import { ApiError } from "../lib/api";
 import { usePatchRequest, useRunAction } from "../lib/hooks";
@@ -12,7 +12,7 @@ import { useConfirm, type ConfirmOptions } from "./Confirm";
 import { PolicyIssues } from "./RequestForm";
 import { Sheet } from "./Sheet";
 import { useToast } from "./Toast";
-import { Button, Checkbox, Notice, Segmented, SelectField, TextAreaField, TextField } from "./ui";
+import { Button, Checkbox, IconButton, Notice, Segmented, Select, SelectField, TextAreaField, TextField } from "./ui";
 
 const DONE_TOAST: Record<Action, string> = {
   accept: "Brief diterima",
@@ -88,6 +88,77 @@ function staffOptions(team: PublicUser[], role: TeamRole) {
   return sorted.map((u) => ({ value: u.id, label: u.teamRoles.includes(role) ? u.name : `${u.name} (bukan ${role === "pic" ? "PIC" : role === "design" ? "desainer" : "sosmed"})` }));
 }
 
+/** The designer ids a request starts with in the picker: one empty row when nobody is set yet. */
+function startDesigners(req: RequestItem): string[] {
+  const ids = designersOf(req)
+    .map((d) => d.id)
+    .filter(Boolean);
+  return ids.length ? ids : [""];
+}
+
+/** The chosen ids, without empty rows. */
+function chosenDesigners(rows: string[]): string[] {
+  return [...new Set(rows.filter(Boolean))];
+}
+
+/**
+ * Any number of designers: one dropdown per designer, with the same choices as before, a button
+ * to add one more and a button to take one out. The first one is the lead ("PJ Desain").
+ */
+function DesignerPicker({ team, req, rows, onChange, placeholder, optional }: { team: PublicUser[]; req: RequestItem; rows: string[]; onChange: (rows: string[]) => void; placeholder: string; optional?: boolean }) {
+  const options = staffOptions(team, "design");
+  // Names from the Content Matrix that match no account can't be picked here; say what saving does to them.
+  const unmatched = designersOf(req).filter((d) => !d.id);
+  const set = (i: number, v: string) => onChange(rows.map((r, j) => (j === i ? v : r)));
+  const remove = (i: number) => onChange(rows.length > 1 ? rows.filter((_, j) => j !== i) : [""]);
+  const free = options.filter((o) => !rows.includes(o.value));
+  return (
+    <fieldset className="min-w-0 space-y-1.5">
+      <legend className="mb-1.5 flex items-baseline gap-2 text-sm font-semibold text-ink">
+        Desainer
+        {optional && <span className="text-label font-medium text-muted">Opsional</span>}
+      </legend>
+      <div className="space-y-2">
+        {rows.map((id, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <Select
+                label={i === 0 ? "Desainer utama" : `Desainer ${i + 1}`}
+                value={id}
+                onChange={(v) => set(i, v)}
+                options={[{ value: "", label: placeholder }, ...options.filter((o) => o.value === id || !rows.includes(o.value))]}
+              />
+            </div>
+            {(rows.length > 1 || id) && <IconButton label={`Hapus desainer ${i + 1}`} variant="ghost" size={44} onClick={() => remove(i)}>
+                <X className="size-4" aria-hidden />
+              </IconButton>}
+          </div>
+        ))}
+      </div>
+      {free.length > 0 && rows.every(Boolean) && (
+        <Button variant="ghost" size="sm" icon={<Plus className="size-4" aria-hidden />} onClick={() => onChange([...rows, ""])}>
+          Tambah desainer
+        </Button>
+      )}
+      <p className="text-meta text-muted">
+        {rows.filter(Boolean).length > 1 ? "Desainer pertama jadi PJ Desain di Content Matrix." : "Bisa lebih dari satu desainer."}
+      </p>
+      {unmatched.length > 0 && (
+        <p className="text-meta text-muted">
+          {unmatched.map((d) => d.name).join(", ")} dari Content Matrix belum cocok dengan akun mana pun dan dilepas kalau kamu mengubah desainer.
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/** `designerIds` only when the list changed, so names from the Content Matrix without an account stay put. */
+function designerChange(req: RequestItem, rows: string[]): { designerIds?: string[] } {
+  const ids = chosenDesigners(rows);
+  const before = chosenDesigners(startDesigners(req));
+  return ids.join() === before.join() ? {} : { designerIds: ids };
+}
+
 function conflictOf(e: unknown): boolean {
   return e instanceof ApiError && e.status === 409;
 }
@@ -113,7 +184,7 @@ function ActionForm({ action, req, onDone, onReload }: { action: Action; req: Re
   const [revisionKind, setRevisionKind] = useState<"design" | "copy">("design");
   const [override, setOverride] = useState(false);
   const [picId, setPicId] = useState(req.picId || me.id);
-  const [designerId, setDesignerId] = useState(req.designerId);
+  const [designerRows, setDesignerRows] = useState(() => startDesigners(req));
   const [socialId, setSocialId] = useState(req.socialId);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [conflict, setConflict] = useState(false);
@@ -150,7 +221,7 @@ function ActionForm({ action, req, onDone, onReload }: { action: Action; req: Re
         postUrl: action === "publish" ? postUrl.trim() : undefined,
         publishedAt: action === "publish" ? publishedAt : undefined,
         revisionKind: action === "request_revision" ? revisionKind : undefined,
-        assign: action === "accept" ? { picId, designerId, socialId } : undefined,
+        assign: action === "accept" ? { picId, socialId, ...designerChange(req, designerRows) } : undefined,
         override: override || undefined,
       });
       toast(DONE_TOAST[action]);
@@ -190,7 +261,7 @@ function ActionForm({ action, req, onDone, onReload }: { action: Action; req: Re
         <>
           <SelectField required label="PIC konten" value={picId} onChange={(e) => setPicId(e.target.value)} options={staffOptions(team, "pic")} placeholder="Pilih PIC" />
           {req.service === "design" && (
-            <SelectField label="Desainer" optional value={designerId} onChange={(e) => setDesignerId(e.target.value)} options={staffOptions(team, "design")} placeholder="Atur nanti" />
+            <DesignerPicker team={team} req={req} rows={designerRows} onChange={setDesignerRows} placeholder="Atur nanti" optional />
           )}
           {req.kind === "content" && (
             <SelectField label="Sosmed (pengunggah)" optional value={socialId} onChange={(e) => setSocialId(e.target.value)} options={staffOptions(team, "social")} placeholder="Atur nanti" />
@@ -298,7 +369,7 @@ function ManageForm({ mode, req, onDone }: { mode: "team" | "status"; req: Reque
   const toast = useToast();
   const confirm = useConfirm();
   const [picId, setPicId] = useState(req.picId);
-  const [designerId, setDesignerId] = useState(req.designerId);
+  const [designerRows, setDesignerRows] = useState(() => startDesigners(req));
   const [socialId, setSocialId] = useState(req.socialId);
   const [status, setStatus] = useState<Status>(req.status);
   const [error, setError] = useState("");
@@ -315,7 +386,7 @@ function ManageForm({ mode, req, onDone }: { mode: "team" | "status"; req: Reque
       if (!ok) return;
     }
     try {
-      await patch.mutateAsync(mode === "team" ? { version: req.version, picId, designerId, socialId } : { version: req.version, status });
+      await patch.mutateAsync(mode === "team" ? { version: req.version, picId, socialId, ...designerChange(req, designerRows) } : { version: req.version, status });
       toast(mode === "team" ? "Tim tersimpan" : "Status diubah");
       onDone();
     } catch (err) {
@@ -328,7 +399,7 @@ function ManageForm({ mode, req, onDone }: { mode: "team" | "status"; req: Reque
       {mode === "team" ? (
         <>
           <SelectField label="PIC konten" value={picId} onChange={(e) => setPicId(e.target.value)} options={staffOptions(team, "pic")} placeholder="Belum ada" />
-          <SelectField label="Desainer" value={designerId} onChange={(e) => setDesignerId(e.target.value)} options={staffOptions(team, "design")} placeholder="Belum ada" />
+          <DesignerPicker team={team} req={req} rows={designerRows} onChange={setDesignerRows} placeholder="Belum ada" />
           <SelectField label="Sosmed" value={socialId} onChange={(e) => setSocialId(e.target.value)} options={staffOptions(team, "social")} placeholder="Belum ada" />
         </>
       ) : (

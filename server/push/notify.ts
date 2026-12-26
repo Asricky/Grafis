@@ -7,6 +7,7 @@
 import { formatLabel, TEAM_ROLE_LABEL, type TeamRole } from "../../shared/constants";
 import { addDays, diffDays, shortDate, wibDateOf } from "../../shared/dates";
 import type { RequestItem, User } from "../../shared/types";
+import { designerIdsOf, designersOf, withDesigners } from "../../shared/workflow";
 import type { Env } from "../env";
 import type { Store } from "../store/store";
 import { sendPush, type PushPayload, type VapidKeys } from "./webpush";
@@ -42,7 +43,8 @@ export function picsFor(department: string, users: User[]): string[] {
 function withCurrentStaff(r: RequestItem, users: User[]): RequestItem {
   const staff = new Set(users.filter((u) => u.role === "admin" && u.status === "active").map((u) => u.id));
   const keep = (id: string) => (staff.has(id) ? id : "");
-  return { ...r, picId: keep(r.picId), designerId: keep(r.designerId), socialId: keep(r.socialId) };
+  const designers = designersOf(r).filter((d) => staff.has(d.id));
+  return withDesigners({ ...r, picId: keep(r.picId), socialId: keep(r.socialId) }, designers);
 }
 
 /** Drops the actor, people who can't use the app now, and anyone an earlier message already reached. */
@@ -58,8 +60,7 @@ function finish(messages: PushMessage[], actorId: string, users: User[]): PushMe
   return out;
 }
 
-const ROLE_FIELD: Array<[TeamRole, "picId" | "designerId" | "socialId"]> = [
-  ["design", "designerId"],
+const ROLE_FIELD: Array<[TeamRole, "picId" | "socialId"]> = [
   ["pic", "picId"],
   ["social", "socialId"],
 ];
@@ -77,7 +78,13 @@ export function requestMessages(before: RequestItem | null, after: RequestItem, 
     msgs.push({ userIds: picsFor(r.department, users), title: `Request baru dari ${r.department}`, body: `${r.title}. ${formatLabel(r.format)}, ${when(r)}.`, url, tag });
   }
 
-  // Someone newly assigned hears it first, so the status messages below skip them.
+  const designers = designerIdsOf(r);
+  // Someone newly assigned hears it first, so the status messages below skip them. Designers come
+  // first, as before; each one added to the team hears it, the ones already on it don't.
+  const hadDesigners = new Set(before ? designerIdsOf(before) : []);
+  for (const id of designers) {
+    if (!hadDesigners.has(id)) msgs.push({ userIds: [id], title: `Kamu jadi ${TEAM_ROLE_LABEL.design.toLowerCase()}`, body: `${r.title} dari ${r.department}, ${when(r)}.`, url, tag });
+  }
   for (const [role, field] of ROLE_FIELD) {
     const id = r[field];
     if (id && id !== before?.[field]) {
@@ -88,7 +95,7 @@ export function requestMessages(before: RequestItem | null, after: RequestItem, 
   const from = before?.status;
   const to = r.status;
   if (before && from !== to) {
-    const assignees = [r.picId, r.designerId, r.socialId].filter(Boolean);
+    const assignees = [r.picId, ...designers, r.socialId].filter(Boolean);
     switch (to) {
       case "submitted":
         if (from === "needs_brief") msgs.push({ userIds: picOrTeam, title: "Brief sudah dilengkapi", body: `${r.department} memperbarui brief ${r.title}.`, url, tag });
@@ -102,7 +109,7 @@ export function requestMessages(before: RequestItem | null, after: RequestItem, 
         break;
       case "in_progress":
         if (from === "in_review") {
-          msgs.push({ userIds: r.designerId ? [r.designerId] : picOrTeam, title: "Revisi diminta", body: `${r.title}${reason(note, ". Buka request untuk melihat catatannya.")}`, url, tag });
+          msgs.push({ userIds: designers.length ? designers : picOrTeam, title: "Revisi diminta", body: `${r.title}${reason(note, ". Buka request untuk melihat catatannya.")}`, url, tag });
         } else if (from === "submitted" || from === "needs_brief") {
           msgs.push({ userIds: owner, title: "Request diterima", body: `Tim DCM mulai mengerjakan ${r.title}.`, url, tag });
         } else {
@@ -114,11 +121,11 @@ export function requestMessages(before: RequestItem | null, after: RequestItem, 
         break;
       case "ready":
         msgs.push({ userIds: r.socialId ? [r.socialId] : picOrTeam, title: "Siap tayang", body: `${r.title}, ${when(r)}.`, url, tag });
-        msgs.push({ userIds: [r.designerId], title: "Desain kamu disetujui", body: `${r.title} sudah disetujui.`, url, tag });
+        msgs.push({ userIds: designers, title: "Desain kamu disetujui", body: `${r.title} sudah disetujui.`, url, tag });
         break;
       case "done":
-        if (from === "in_review") msgs.push({ userIds: [r.designerId], title: "Desain kamu disetujui", body: `${r.title} sudah disetujui.`, url, tag });
-        msgs.push({ userIds: [...owner, r.designerId], title: r.kind === "content" ? "Konten sudah tayang" : "Request selesai", body: `${r.title} sudah selesai.`, url, tag });
+        if (from === "in_review") msgs.push({ userIds: designers, title: "Desain kamu disetujui", body: `${r.title} sudah disetujui.`, url, tag });
+        msgs.push({ userIds: [...owner, ...designers], title: r.kind === "content" ? "Konten sudah tayang" : "Request selesai", body: `${r.title} sudah selesai.`, url, tag });
         break;
       case "cancelled":
         msgs.push({ userIds: assignees.length ? assignees : picsFor(r.department, users), title: "Request dibatalkan", body: `${r.title} dibatalkan oleh ${firstName(actor.name)}.`, url, tag });
@@ -131,7 +138,7 @@ export function requestMessages(before: RequestItem | null, after: RequestItem, 
   const moved = before && (before.publishDate !== r.publishDate || before.publishEnd !== r.publishEnd || before.publishTime !== r.publishTime);
   if (moved && !["cancelled", "rejected", "done"].includes(r.status)) {
     const at = r.publishTime ? `, jam ${r.publishTime}` : "";
-    msgs.push({ userIds: [r.requesterId, r.designerId, r.socialId, r.picId], title: "Jadwal tayang diubah", body: `${r.title} sekarang ${when(r)}${at}.`, url, tag });
+    msgs.push({ userIds: [r.requesterId, ...designers, r.socialId, r.picId], title: "Jadwal tayang diubah", body: `${r.title} sekarang ${when(r)}${at}.`, url, tag });
   }
   return finish(msgs, actor.id, users);
 }
@@ -139,7 +146,7 @@ export function requestMessages(before: RequestItem | null, after: RequestItem, 
 /** A comment goes to everyone working on the request; a PJ's comment with no one assigned yet goes to the PIC. */
 export function commentMessages(req: RequestItem, actor: User, message: string, users: User[]): PushMessage[] {
   const r = withCurrentStaff(req, users);
-  const assignees = [r.picId, r.designerId, r.socialId].filter(Boolean);
+  const assignees = [r.picId, ...designerIdsOf(r), r.socialId].filter(Boolean);
   const ids = [r.requesterId, ...(assignees.length ? assignees : picsFor(r.department, users))];
   return finish([{ userIds: ids, title: `${firstName(actor.name)} berkomentar`, body: `${r.title}: "${clip(message.trim(), 160)}"`, url: requestUrl(r, "riwayat"), tag: `comment-${r.id}` }], actor.id, users);
 }
@@ -174,7 +181,7 @@ export function reminderMessages(requests: RequestItem[], users: User[], today: 
     if (r.status === "ready" && left >= 0 && left <= 1) {
       dues.push({ userIds: r.socialId ? [r.socialId] : team, req: r, title: `Tayang ${day(r.publishDate)}`, line: `${r.title} tayang ${day(r.publishDate)}.`, rank: 0 });
     } else if (r.status === "in_progress" && left >= 0 && left <= 2) {
-      dues.push({ userIds: r.designerId ? [r.designerId] : team, req: r, title: "Desain belum dikirim", line: `${r.title} tayang ${day(r.publishDate)}, desainnya belum dikirim.`, rank: 1 });
+      dues.push({ userIds: designerIdsOf(r).length ? designerIdsOf(r) : team, req: r, title: "Desain belum dikirim", line: `${r.title} tayang ${day(r.publishDate)}, desainnya belum dikirim.`, rank: 1 });
     } else if (r.status === "in_review" && waited >= 2) {
       dues.push({ userIds: [r.requesterId], req: r, title: "Hasil desain menunggu kamu cek", line: `${r.title} menunggu kamu cek sejak ${waited} hari lalu.`, rank: 2 });
     } else if (r.status === "needs_brief" && waited >= 2) {
