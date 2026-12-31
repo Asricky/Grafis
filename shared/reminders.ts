@@ -29,12 +29,18 @@ export function withCurrentStaff(r: RequestItem, users: Staff[]): RequestItem {
   return withDesigners({ ...r, picId: keep(r.picId), socialId: keep(r.socialId) }, designers);
 }
 
-/** What a request waits for: the PIC to check a brief, the PJ to fix one or review a design, ... */
-export type WaitKind = "check" | "brief" | "design" | "review" | "upload";
+/**
+ * What a request waits for: the PIC to check a brief, the PJ to fix one or review a design, ...
+ * "assign" and "follow" are designs no current admin is working on: nobody is set, or only a name
+ * from the Content Matrix without an account.
+ */
+export type WaitKind = "check" | "brief" | "assign" | "follow" | "design" | "review" | "upload";
 
 export const WAIT_LABEL: Record<WaitKind, string> = {
   check: "Cek brief",
   brief: "Lengkapi brief",
+  assign: "Atur desainer",
+  follow: "Pantau desain",
   design: "Kerjakan desain",
   review: "Cek hasil desain",
   upload: "Unggah konten",
@@ -65,7 +71,8 @@ export function waitingOn(req: RequestItem, users: Staff[], today: string): Wait
     case "needs_brief":
       return { ...base, kind: "brief", userIds: [r.requesterId].filter(Boolean) };
     case "in_progress":
-      return { ...base, kind: "design", userIds: designerIdsOf(r).length ? designerIdsOf(r) : team };
+      if (designerIdsOf(r).length) return { ...base, kind: "design", userIds: designerIdsOf(r) };
+      return { ...base, kind: designersOf(req).some((d) => !d.id) ? "follow" : "assign", userIds: team };
     case "in_review":
       return { ...base, kind: "review", userIds: [r.requesterId].filter(Boolean) };
     case "ready":
@@ -103,6 +110,7 @@ export interface Reminder {
  * The day's reminder lines. Each step reminds the person it waits on:
  * - sosmed: posting today or tomorrow;
  * - designers: every design they are working on, louder with two days left or once the date passed;
+ * - the PIC: a design nobody is assigned to, and one by a designer without an account once it is urgent;
  * - the PJ: a design to review from the day after it arrives, a returned brief after two days;
  * - the PIC: a brief nobody checked in `escalationDays`.
  */
@@ -119,10 +127,15 @@ export function reminders(requests: RequestItem[], users: Staff[], today: string
       case "upload":
         if (left !== null && left >= 0 && left <= 1) add(`Tayang ${day(r.publishDate)}`, `${r.title} tayang ${day(r.publishDate)}.`, 0);
         break;
+      case "assign":
+        if (left !== null && left < 0) add("Belum ada desainer", `${r.title} seharusnya tayang ${shortDate(r.publishDate)}, belum ada desainernya.`, 1);
+        else add("Belum ada desainer", `${r.title} belum ada desainernya${left === null ? "" : `, tayang ${left <= 2 ? day(r.publishDate) : shortDate(r.publishDate)}`}.`, left !== null && left <= 2 ? 1 : 5);
+        break;
+      case "follow":
       case "design":
         if (left !== null && left < 0) add("Jadwal tayang sudah lewat", `${r.title} seharusnya tayang ${shortDate(r.publishDate)}, desainnya belum dikirim.`, 1);
         else if (left !== null && left <= 2) add("Desain belum dikirim", `${r.title} tayang ${day(r.publishDate)}, desainnya belum dikirim.`, 1);
-        else add("Desain yang sedang kamu kerjakan", `${r.title} ${r.publishDate ? `tayang ${shortDate(r.publishDate)}` : "belum punya tanggal tayang"}.`, 5);
+        else if (w.kind === "design") add("Desain yang sedang kamu kerjakan", `${r.title} ${r.publishDate ? `tayang ${shortDate(r.publishDate)}` : "belum punya tanggal tayang"}.`, 5);
         break;
       case "review":
         if (waited >= 1) add("Hasil desain menunggu kamu cek", `${r.title} menunggu kamu cek sejak ${waited} hari lalu.`, 2);

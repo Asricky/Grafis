@@ -86,6 +86,7 @@ const SHOWN = 6;
 
 /** What waits on you now: a design to make or review, a brief to fix or check, a post to upload. */
 function WaitingList({ items, onPick, labelId }: { items: Waiting[]; onPick: () => void; labelId: string }) {
+  const { isAdmin } = useSession();
   return (
     <section aria-labelledby={labelId}>
       <h3 id={labelId} className="px-2 pb-1 text-meta font-semibold text-muted">
@@ -107,7 +108,7 @@ function WaitingList({ items, onPick, labelId }: { items: Waiting[]; onPick: () 
       </ol>
       {items.length > SHOWN && (
         <Link to="/requests" viewTransition onClick={onPick} className="press mt-1 flex min-h-11 items-center px-3 text-meta font-semibold text-orbit-deep">
-          Lihat {items.length - SHOWN} lainnya di Antrean
+          Lihat {items.length - SHOWN} lainnya di {isAdmin ? "Antrean" : "Request"}
         </Link>
       )}
     </section>

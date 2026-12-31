@@ -44,7 +44,7 @@ PJ cuma membuat request dan memantau prosesnya. Desain dan produksi tetap dikerj
 - Lihat di mana tiap desainer sedang bertugas di **Kalender > Tracker Designer**, termasuk request yang belum punya desainer. Tombol **Salin untuk Sheets** menyalin tabelnya untuk ditempel di sheet Tracker Designer.
 - Dapat notifikasi di HP saat ada request baru dari divisi yang kamu pegang sebagai PIC, saat kamu ditugaskan, saat PJ minta revisi, saat jadwal tayang berubah, dan saat ada komentar. Akun baru yang menunggu persetujuan juga dikabarkan ke semua admin.
 - Lonceng notifikasi menampilkan **Perlu kamu tindak lanjuti**: desain yang sedang kamu kerjakan, brief yang perlu dicek, konten yang perlu diunggah. PJ melihat desain yang menunggu dicek dan brief yang perlu dilengkapi.
-- Pengingat tiap pagi (mulai jam 07.00 WIB): konten yang tayang hari ini atau besok untuk sosmed, semua desain yang sedang dikerjakan untuk desainer (yang tayang dua hari lagi atau sudah lewat paling atas), dan brief yang belum dicek untuk PIC.
+- Pengingat tiap pagi (mulai jam 07.00 WIB): konten yang tayang hari ini atau besok untuk sosmed, semua desain yang sedang dikerjakan untuk desainer (yang tayang dua hari lagi atau sudah lewat paling atas), dan untuk PIC: brief yang belum dicek serta request yang belum punya desainer.
 
 ## Cara kerjanya
 

@@ -65,7 +65,24 @@ export function QueueTag() {
   return <Pill tone="cobalt">Antrean</Pill>;
 }
 
-export function EvidenceLink({ url, compact }: { url: string; compact?: boolean }) {
+/** A task's evidence as an icon button, for the table and the cards. Nothing without a safe link. */
+export function EvidenceIcon({ task, className }: { task: ProkerTask; className?: string }) {
+  if (!task.evidenceUrl || !isHttpsUrl(task.evidenceUrl)) return null;
+  return (
+    <a
+      href={task.evidenceUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`Buka bukti ${task.title}`}
+      title="Buka bukti"
+      className={cx("press inline-flex size-11 shrink-0 items-center justify-center rounded-full text-orbit-deep hover:bg-surface-hover", className)}
+    >
+      <ExternalLink className="size-4" aria-hidden />
+    </a>
+  );
+}
+
+export function EvidenceLink({ url }: { url: string }) {
   if (!url) return <span className="text-muted">Belum ada</span>;
   // The API only stores https links, but a row typed into the sheet by hand skips it.
   if (!isHttpsUrl(url)) return <span className="text-muted">Link tidak valid</span>;
@@ -79,7 +96,7 @@ export function EvidenceLink({ url, compact }: { url: string; compact?: boolean 
       className="inline-flex min-h-11 min-w-0 items-center gap-1.5 font-semibold text-orbit-deep underline-offset-4 hover:underline"
     >
       <ExternalLink className="size-4 shrink-0" aria-hidden />
-      <span className="truncate">{compact ? "Buka" : info.label}</span>
+      <span className="truncate">{info.label}</span>
     </a>
   );
 }
@@ -98,6 +115,7 @@ export function TaskCard({ task, look, today, onOpen, note }: { task: ProkerTask
           </button>
         </h3>
         <ProkerStatusTag status={task.status} />
+        <EvidenceIcon task={task} className="relative z-10 -my-3 -mr-3 -ml-1" />
       </div>
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-label text-muted">
         {fromQueue(task) && <QueueTag />}

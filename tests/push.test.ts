@@ -455,6 +455,21 @@ describe("daily reminders", () => {
     expect(reminderMessages([yesterday], users, today, 2)).toMatchObject([{ userIds: [pj.id], title: "Hasil desain menunggu kamu cek" }]);
   });
 
+  it("tells the PIC a design has no designer, not that they are making it", () => {
+    const open = req({ id: "a", title: "Poster Baru", status: "in_progress", publishDate: "2026-12-30" });
+    expect(reminderMessages([open], users, today, 2)).toMatchObject([{ userIds: [picEkraf.id], title: "Belum ada desainer", body: "Poster Baru belum ada desainernya, tayang 30 Des 2026." }]);
+    expect(waitingFor(picEkraf.id, [open], users, today).map((w) => w.kind)).toEqual(["assign"]);
+    // A designer known only by name from the Content Matrix: the PIC hears once it is urgent.
+    const byName = { ...open, designerName: "Tamu", designers: [{ id: "", name: "Tamu" }] };
+    expect(reminderMessages([byName], users, today, 2)).toEqual([]);
+    expect(reminderMessages([{ ...byName, publishDate: "2026-12-16" }], users, today, 2)).toMatchObject([{ userIds: [picEkraf.id], title: "Desain belum dikirim" }]);
+  });
+
+  it("puts work without a date after dated work", () => {
+    const list = [req({ id: "a", title: "Tanpa Tanggal", status: "in_progress", publishDate: "", designerId: designer.id }), req({ id: "b", title: "Bertanggal", status: "in_progress", publishDate: "2026-12-25", designerId: designer.id })];
+    expect(reminderMessages(list, users, today, 2)[0]!.body).toMatch(/^Bertanggal/);
+  });
+
   it("lists what waits on one person, for the bell", () => {
     const list = [
       req({ id: "a", status: "in_progress", publishDate: "2026-12-20", designerId: designer.id }),

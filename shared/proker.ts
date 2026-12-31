@@ -87,6 +87,8 @@ export interface ProkerTask {
   /** Set on a task that mirrors a request in the queue. It opens the request, never an editor. */
   requestId?: string;
   requestCode?: string;
+  /** Every PIC of a request with more than the three a tracker task holds. */
+  allPicIds?: string[];
   /** The PIC names to show when they come from the request (a designer may have no account). */
   picLabel?: string;
   /** The proker name to show when no tracker category matches the request's division. */
@@ -170,8 +172,8 @@ export function applyCompletion(status: ProkerStatus, completedDate: string, tod
   return completedDate || today;
 }
 
-export function picIds(task: Pick<ProkerTask, "pic1Id" | "pic2Id" | "pic3Id">): string[] {
-  return [task.pic1Id, task.pic2Id, task.pic3Id].filter(Boolean);
+export function picIds(task: Pick<ProkerTask, "pic1Id" | "pic2Id" | "pic3Id" | "allPicIds">): string[] {
+  return task.allPicIds ?? [task.pic1Id, task.pic2Id, task.pic3Id].filter(Boolean);
 }
 
 export interface ProkerCounts {
@@ -276,8 +278,11 @@ export function categoryForDivision(division: string, departments: Pick<Departme
   });
 }
 
-/** A request's step as a tracker status. Cancelled and rejected requests leave the tracker. */
-export function prokerStatusOf(status: Status, revisions: number): ProkerStatus | null {
+/**
+ * A request's step as a tracker status. Cancelled and rejected requests leave the tracker. A design
+ * is done once approved; an upload-only request has nothing done until it is posted.
+ */
+export function prokerStatusOf(status: Status, revisions: number, service: RequestItem["service"] = "design"): ProkerStatus | null {
   switch (status) {
     case "submitted":
     case "needs_brief":
@@ -287,6 +292,7 @@ export function prokerStatusOf(status: Status, revisions: number): ProkerStatus 
     case "in_review":
       return "in_progress";
     case "ready":
+      return service === "upload_only" ? "in_progress" : "done";
     case "done":
       return "done";
     default:
@@ -303,7 +309,7 @@ export function prokerStatusOf(status: Status, revisions: number): ProkerStatus 
 export function requestTasks(requests: RequestItem[], categories: ProkerCategory[], departments: Pick<Department, "name" | "aliases">[]): ProkerTask[] {
   const out: ProkerTask[] = [];
   for (const r of requests) {
-    const status = prokerStatusOf(r.status, r.designRevisions);
+    const status = prokerStatusOf(r.status, r.designRevisions, r.service);
     if (!status) continue;
     const designers = designersOf(r);
     const people =
@@ -326,6 +332,7 @@ export function requestTasks(requests: RequestItem[], categories: ProkerCategory
       pic1Id: ids[0] ?? "",
       pic2Id: ids[1] ?? "",
       pic3Id: ids[2] ?? "",
+      allPicIds: ids,
       picLabel: people.map((p) => p.name).filter(Boolean).join(", "),
       startDate: start,
       deadline: r.publishDate,

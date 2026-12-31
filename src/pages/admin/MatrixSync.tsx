@@ -92,6 +92,7 @@ export function MatrixSyncCard() {
         setPreview(null);
         void qc.invalidateQueries({ queryKey: KEY });
         void qc.invalidateQueries({ queryKey: ["requests"] });
+        void qc.invalidateQueries({ queryKey: ["proker"] });
         void qc.invalidateQueries({ queryKey: ["bootstrap"] });
         toast("Sinkron selesai");
       }

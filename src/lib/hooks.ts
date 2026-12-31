@@ -93,6 +93,8 @@ function useRefreshRequests() {
     void qc.invalidateQueries({ queryKey: ["requests"] });
     void qc.invalidateQueries({ queryKey: ["calendar"] });
     void qc.invalidateQueries({ queryKey: keys.activity });
+    // Tracker Proker shows the queue too, so it can't keep the step from before.
+    void qc.invalidateQueries({ queryKey: ["proker"] });
   };
 }
 

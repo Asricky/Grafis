@@ -6,7 +6,7 @@
 
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { Archive, ExternalLink, Ellipsis, ListChecks, Plus, Search, Settings2, SlidersHorizontal, Upload, X } from "lucide-react";
+import { Archive, Ellipsis, ListChecks, Plus, Search, Settings2, SlidersHorizontal, Upload, X } from "lucide-react";
 import { isDate, monthStart, todayWIB } from "../../../shared/dates";
 import {
   DCM_DIVISIONS,
@@ -21,13 +21,12 @@ import {
   type ProkerSummaryRow,
   type ProkerTask,
 } from "../../../shared/proker";
-import { isHttpsUrl } from "../../../shared/links";
 import { fmtDate, fmtStamp } from "../../lib/format";
 import { useProkerCatalog, useProkerDrive, useProkerSummary, useProkerTasks } from "../../lib/proker";
 import { Sheet } from "../../components/Sheet";
 import { Button, Card, Chips, cx, EmptyState, IconButton, inputClass, Segmented, Select, Skeleton } from "../../components/ui";
 import { DrivePanel } from "./DrivePanel";
-import { OverdueTag, ProkerStatusTag, QueueTag, TaskCard, makeLookup, picNames, type Lookup } from "./bits";
+import { EvidenceIcon, OverdueTag, ProkerStatusTag, QueueTag, TaskCard, makeLookup, picNames, type Lookup } from "./bits";
 import { ImportSheet } from "./ImportSheet";
 import { ManageSheet } from "./ManageSheet";
 import { ProkerCalendar } from "./ProkerCalendar";
@@ -132,11 +131,7 @@ function TaskTable({ tasks, look, today, onOpen }: { tasks: ProkerTask[]; look: 
                     <button type="button" onClick={() => onOpen(t)} className="-my-2.5 min-h-11 min-w-0 truncate py-2.5 text-left text-sm font-semibold text-ink hover:text-orbit-deep">
                       {t.title}
                     </button>
-                    {t.evidenceUrl && isHttpsUrl(t.evidenceUrl) && (
-                      <a href={t.evidenceUrl} target="_blank" rel="noopener noreferrer" aria-label={`Buka bukti ${t.title}`} title="Buka bukti" className="press inline-flex size-8 shrink-0 items-center justify-center rounded-full text-orbit-deep hover:bg-surface-hover">
-                        <ExternalLink className="size-4" aria-hidden />
-                      </a>
-                    )}
+                    <EvidenceIcon task={t} className="-my-2.5" />
                   </span>
                   <span className="flex min-w-0 items-center gap-2 text-label text-muted">
                     {fromQueue(t) && <QueueTag />}
@@ -243,7 +238,9 @@ export default function ProkerTracker() {
 
       <div className="flex items-center gap-2">
         <Button size="sm" className="shrink-0" icon={<Plus className="size-4" />} onClick={() => open(null)} disabled={!catalog.data} aria-label="Tambah task">
-          Tambah<span className="max-sm:hidden"> task</span>
+          <span>
+            Tambah<span className="max-sm:hidden"> task</span>
+          </span>
         </Button>
         <Segmented
           label="Tampilan tracker"

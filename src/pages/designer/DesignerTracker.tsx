@@ -50,7 +50,7 @@ function DesignerCard({ load }: { load: DesignerLoad }) {
         <Avatar name={load.name} size={40} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{load.name}</p>
-          <p className="text-label text-muted">{load.hasAccount ? (load.items.length ? `${load.items.length} tugas aktif` : "Sedang kosong") : "Nama dari Content Matrix, belum punya akun"}</p>
+          <p className="text-label text-muted">{load.former ? "Bukan admin DCM lagi, alihkan tugasnya" : load.hasAccount ? (load.items.length ? `${load.items.length} tugas aktif` : "Sedang kosong") : "Nama dari Content Matrix, belum punya akun"}</p>
         </div>
         {late > 0 && <Pill tone="coral">{late} telat</Pill>}
       </div>

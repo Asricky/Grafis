@@ -150,7 +150,7 @@ export function reminderMessages(requests: RequestItem[], users: User[], today: 
   }
   const out: PushMessage[] = [];
   for (const [id, list] of perUser) {
-    list.sort((a, b) => a.rank - b.rank || a.req.publishDate.localeCompare(b.req.publishDate));
+    list.sort((a, b) => a.rank - b.rank || (a.req.publishDate || "9999").localeCompare(b.req.publishDate || "9999"));
     const first = list[0]!;
     const more = list.length - 3;
     out.push(
