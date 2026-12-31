@@ -308,6 +308,47 @@ describe("edge cases", () => {
   });
 });
 
+describe("the queue in the tracker", () => {
+  it("shows a request as a read-only task that follows it", async () => {
+    const made = await admin.call("POST", "/requests", {
+      kind: "content",
+      service: "design",
+      format: "ig_feed",
+      title: "Request antrean uji",
+      program: "",
+      department: "Ekraf",
+      publishDate: addDays(today, 40),
+      publishEnd: "",
+      publishTime: "",
+      scheduleNote: "",
+      slidesCount: 3,
+      briefUrl: "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp",
+      briefText: "",
+      slides: [],
+      caption: "",
+      assetsUrl: "",
+      references: [],
+      notes: "",
+    });
+    expect(made.status).toBe(201);
+    const id = made.data.item.id;
+    const tasks: ProkerTask[] = (await admin.call("GET", "/proker-tracker/tasks")).data.items;
+    const mirrored = tasks.find((t) => t.requestId === id);
+    expect(mirrored).toMatchObject({ id: `req-${id}`, title: "Request antrean uji", status: "todo", deadline: addDays(today, 40), categoryId: "cat-entre" });
+    // It changes on the request's page only, and never lands in the archive.
+    expect((await admin.call("PATCH", `/proker-tracker/tasks/req-${id}`, { version: 1, status: "done" })).status).toBe(404);
+    expect((await admin.call("POST", `/proker-tracker/tasks/req-${id}/archive`, { version: 1 })).status).toBe(404);
+    expect((await admin.call("GET", "/proker-tracker/tasks?archived=1")).data.items.some((t: ProkerTask) => t.requestId)).toBe(false);
+    const sum = (await admin.call("GET", "/proker-tracker/summary")).data;
+    expect(sum.byProgram.find((r: Json) => r.key === "cat-entre").total).toBeGreaterThanOrEqual(1);
+    // Cancelled, it leaves the tracker.
+    const cur = (await admin.call("GET", `/requests/${id}`)).data.item;
+    expect((await admin.call("POST", `/requests/${id}/actions`, { action: "cancel", version: cur.version, note: "Batal uji" })).status).toBe(200);
+    const after: ProkerTask[] = (await admin.call("GET", "/proker-tracker/tasks")).data.items;
+    expect(after.some((t) => t.requestId === id)).toBe(false);
+  });
+});
+
 describe("isolation from the request side", () => {
   it("keeps tracker tasks out of the calendar, bootstrap and requests, for admins and PJ alike", async () => {
     for (const client of [admin, requester]) {

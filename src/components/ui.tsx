@@ -481,6 +481,8 @@ export interface ChoiceOption<T extends string> {
   icon?: ReactNode;
   hint?: string;
   count?: number;
+  /** A shorter label for phones, where `Tabs` gives each option a third of the screen or less. */
+  short?: string;
 }
 
 const chipBase = "press inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-semibold whitespace-nowrap";
@@ -668,7 +670,16 @@ export function Tabs<T extends string>({
             )}
           >
             {o.icon}
-            <span className="truncate">{o.label}</span>
+            {o.short ? (
+              <>
+                <span className="truncate sm:hidden" aria-hidden>
+                  {o.short}
+                </span>
+                <span className="truncate max-sm:sr-only">{o.label}</span>
+              </>
+            ) : (
+              <span className="truncate">{o.label}</span>
+            )}
             {o.count !== undefined && o.count > 0 && <span className={cx("font-mono text-label font-medium tabular", on ? "text-on-chip" : "text-muted")}>{o.count}</span>}
           </button>
         );

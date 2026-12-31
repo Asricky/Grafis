@@ -1,4 +1,5 @@
-// Tracker Proker API: DCM admins' own task list, apart from design requests.
+// Tracker Proker API: DCM admins' own task list, plus the queue's requests shown as tasks
+// (`requestTasks`, read-only and never stored).
 // app.ts mounts every route here behind auth, approved and `dcmAdmin`, for reads as much as for
 // writes. Responses carry tracker rows and admins' names only: no e-mail, no phone, no snapshot.
 
@@ -18,6 +19,7 @@ import {
   prokerTaskInputSchema,
   prokerTaskPatchSchema,
   prokerVersionSchema,
+  requestTasks,
   summarize,
   type DcmDivision,
   type ProkerCategory,
@@ -124,6 +126,15 @@ function checkCategory(task: ProkerTask, categories: ProkerCategory[], before?: 
   if (!categories.some((c) => c.id === task.categoryId && c.active)) fieldError("categoryId", "Pilih proker yang ada di daftar.");
 }
 
+/** The queue as tracker tasks, worked out from the snapshot the route already read. */
+function queueTasks(snap: Snapshot, tracker: TrackerSnapshot): ProkerTask[] {
+  return requestTasks(
+    snap.requests.map((r) => r.item),
+    tracker.categories,
+    snap.departments,
+  );
+}
+
 export function registerProkerRoutes(app: Hono<AppEnv>, body: BodyReader) {
   const base = PROKER_BASE;
 
@@ -139,18 +150,19 @@ export function registerProkerRoutes(app: Hono<AppEnv>, body: BodyReader) {
   });
 
   app.get(`${base}/tasks`, async (c) => {
-    const { tracker } = await both(c);
+    const { snap, tracker } = await both(c);
     const archived = c.req.query("archived") === "1";
     const items = tracker.tasks.map((t) => t.item).filter((t) => (archived ? !!t.archivedAt : !t.archivedAt));
-    return c.json({ items, today: todayWIB() });
+    // Requests never sit in the archive: they leave the tracker when they are cancelled or rejected.
+    return c.json({ items: archived ? items : [...items, ...queueTasks(snap, tracker)], today: todayWIB() });
   });
 
   app.get(`${base}/summary`, async (c) => {
-    const { tracker } = await both(c);
+    const { snap, tracker } = await both(c);
     const division = new Map(tracker.members.map((m) => [m.item.id, m.item.division]));
     return c.json(
       summarize(
-        tracker.tasks.map((t) => t.item),
+        [...tracker.tasks.map((t) => t.item), ...queueTasks(snap, tracker)],
         tracker.categories,
         (id) => division.get(id) ?? "",
         todayWIB(),

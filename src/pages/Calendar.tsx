@@ -14,6 +14,7 @@ import { Button, Card, Chips, cx, EmptyState, IconButton, Skeleton, StatusPill, 
 
 // Admins only, and loaded only when opened: requesters never download the tracker's code.
 const ProkerTracker = lazy(() => import("./proker/ProkerTracker"));
+const DesignerTracker = lazy(() => import("./designer/DesignerTracker"));
 
 const WEEKDAYS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
@@ -271,18 +272,26 @@ function PublishedCalendar() {
   );
 }
 
-type CalendarView = "tayang" | "proker";
+type CalendarView = "tayang" | "proker" | "designer";
+
+const SUBTITLE: Record<CalendarView, string> = {
+  tayang: "Jadwal tayang semua divisi",
+  proker: "Task dan deadline proker DCM",
+  designer: "Di mana tiap desainer sedang bertugas",
+};
 
 /**
- * Kalender. Everyone gets the publication calendar. Admins also get a switch to Tracker Proker
- * (`?view=proker`), DCM's own task list. For anyone else that link falls back to the publication
- * calendar and the tracker is neither loaded nor fetched; the API refuses it to them as well.
+ * Kalender. Everyone gets the publication calendar. Admins also get Tracker Proker
+ * (`?view=proker`), DCM's own task list, and Tracker Designer (`?view=designer`), who is working
+ * on what. For anyone else those links fall back to the publication calendar and neither tracker
+ * is loaded or fetched; the API refuses the proker tracker to them as well.
  */
 export default function CalendarPage() {
   const { isAdmin } = useSession();
   const [params, setParams] = useSearchParams();
-  const asked = params.get("view") === "proker";
-  const view: CalendarView = isAdmin && asked ? "proker" : "tayang";
+  const wanted = params.get("view");
+  const asked = wanted === "proker" || wanted === "designer";
+  const view: CalendarView = isAdmin && asked ? wanted : "tayang";
 
   useEffect(() => {
     if (isAdmin || !asked) return;
@@ -293,14 +302,14 @@ export default function CalendarPage() {
 
   const setView = (v: CalendarView) => {
     const next = new URLSearchParams(params);
-    if (v === "proker") next.set("view", "proker");
-    else next.delete("view");
+    if (v === "tayang") next.delete("view");
+    else next.set("view", v);
     setParams(next, { replace: true, preventScrollReset: true });
   };
 
   return (
     <div>
-      <TopBar title="Kalender" subtitle={view === "proker" ? "Task dan deadline proker DCM" : "Jadwal tayang semua divisi"} />
+      <TopBar title="Kalender" subtitle={SUBTITLE[view]} />
       {isAdmin && (
         <Tabs
           label="Tampilan kalender"
@@ -308,14 +317,15 @@ export default function CalendarPage() {
           value={view}
           onChange={setView}
           options={[
-            { value: "tayang", label: "Kalender Tayang" },
-            { value: "proker", label: "Tracker Proker" },
+            { value: "tayang", label: "Kalender Tayang", short: "Tayang" },
+            { value: "proker", label: "Tracker Proker", short: "Proker" },
+            { value: "designer", label: "Tracker Designer", short: "Designer" },
           ]}
-          className="mb-5 sm:max-w-md"
+          className="mb-5 sm:max-w-xl"
         />
       )}
       <div id="calendar-view-panel" role={isAdmin ? "tabpanel" : undefined} aria-labelledby={isAdmin ? `calendar-view-tab-${view}` : undefined}>
-        {view === "proker" ? (
+        {view !== "tayang" ? (
           <Suspense
             fallback={
               <div className="space-y-3" aria-busy aria-label="Memuat tracker">
@@ -325,7 +335,7 @@ export default function CalendarPage() {
               </div>
             }
           >
-            <ProkerTracker />
+            {view === "proker" ? <ProkerTracker /> : <DesignerTracker />}
           </Suspense>
         ) : (
           <PublishedCalendar />

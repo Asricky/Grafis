@@ -5,9 +5,10 @@
 // Once a day, a reminder per person gathers what is waiting on them (reminderMessages).
 
 import { formatLabel, TEAM_ROLE_LABEL, type TeamRole } from "../../shared/constants";
-import { addDays, diffDays, shortDate, wibDateOf } from "../../shared/dates";
+import { shortDate } from "../../shared/dates";
+import { picsFor, reminders, withCurrentStaff, type Reminder } from "../../shared/reminders";
 import type { RequestItem, User } from "../../shared/types";
-import { designerIdsOf, designersOf, withDesigners } from "../../shared/workflow";
+import { designerIdsOf } from "../../shared/workflow";
 import type { Env } from "../env";
 import type { Store } from "../store/store";
 import { sendPush, type PushPayload, type VapidKeys } from "./webpush";
@@ -26,26 +27,6 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || "Seseorang";
 const requestUrl = (r: RequestItem, tab = "") => `/requests/${r.id}${tab ? `?tab=${tab}` : ""}`;
 const when = (r: RequestItem) => (r.publishDate ? `tayang ${shortDate(r.publishDate)}` : "tanggal tayang belum diisi");
 const reason = (note: string | undefined, fallback: string) => (note?.trim() ? `: ${clip(note.trim(), 160)}` : fallback);
-
-/** The PIC konten for a division; with none set, every PIC; with no PIC at all, every admin. */
-export function picsFor(department: string, users: User[]): string[] {
-  const admins = users.filter((u) => u.role === "admin" && u.status === "active");
-  const pics = admins.filter((u) => u.teamRoles.includes("pic"));
-  const dept = department.trim().toLowerCase();
-  const theirs = pics.filter((u) => u.picDepartments.some((d) => d.trim().toLowerCase() === dept));
-  return (theirs.length ? theirs : pics.length ? pics : admins).map((u) => u.id);
-}
-
-/**
- * The request with only current DCM admins assigned. Someone demoted, blocked or deleted since
- * counts as nobody: they no longer hear about it, and the division's PIC does instead.
- */
-function withCurrentStaff(r: RequestItem, users: User[]): RequestItem {
-  const staff = new Set(users.filter((u) => u.role === "admin" && u.status === "active").map((u) => u.id));
-  const keep = (id: string) => (staff.has(id) ? id : "");
-  const designers = designersOf(r).filter((d) => staff.has(d.id));
-  return withDesigners({ ...r, picId: keep(r.picId), socialId: keep(r.socialId) }, designers);
-}
 
 /** Drops the actor, people who can't use the app now, and anyone an earlier message already reached. */
 function finish(messages: PushMessage[], actorId: string, users: User[]): PushMessage[] {
@@ -151,48 +132,19 @@ export function commentMessages(req: RequestItem, actor: User, message: string, 
   return finish([{ userIds: ids, title: `${firstName(actor.name)} berkomentar`, body: `${r.title}: "${clip(message.trim(), 160)}"`, url: requestUrl(r, "riwayat"), tag: `comment-${r.id}` }], actor.id, users);
 }
 
+export { picsFor };
+
 export const REMINDER_KEY = "push_reminders";
 
-interface Due {
-  userIds: string[];
-  req: RequestItem;
-  title: string;
-  line: string;
-  /** Lower comes first: what goes out today before what has only been waiting. */
-  rank: number;
-}
-
 /**
- * The day's reminders, one message per person: what is due soon or has waited too long on them.
- * Posting today or tomorrow (sosmed), a design not sent with two days left (designer), a design or
- * a returned brief left two days with the PJ, and a brief DCM hasn't checked in `escalationDays`
- * (PIC). Without someone assigned, the division's PIC hears it.
+ * The day's reminders, one message per person, gathered from `reminders` in shared/reminders.ts:
+ * posting soon (sosmed), designs in progress (designers), a design to review or a brief to fix
+ * (the PJ), a brief nobody checked (the PIC).
  */
 export function reminderMessages(requests: RequestItem[], users: User[], today: string, escalationDays: number): PushMessage[] {
-  const tomorrow = addDays(today, 1);
-  const day = (d: string) => (d === today ? "hari ini" : d === tomorrow ? "besok" : "lusa");
-  const dues: Due[] = [];
-  for (const req of requests) {
-    const r = withCurrentStaff(req, users);
-    const team = r.picId ? [r.picId] : picsFor(r.department, users);
-    const since = wibDateOf(r.statusAt || r.updatedAt || r.submittedAt);
-    const waited = since ? diffDays(since, today) : 0;
-    const left = r.publishDate ? diffDays(today, r.publishDate) : -1;
-    if (r.status === "ready" && left >= 0 && left <= 1) {
-      dues.push({ userIds: r.socialId ? [r.socialId] : team, req: r, title: `Tayang ${day(r.publishDate)}`, line: `${r.title} tayang ${day(r.publishDate)}.`, rank: 0 });
-    } else if (r.status === "in_progress" && left >= 0 && left <= 2) {
-      dues.push({ userIds: designerIdsOf(r).length ? designerIdsOf(r) : team, req: r, title: "Desain belum dikirim", line: `${r.title} tayang ${day(r.publishDate)}, desainnya belum dikirim.`, rank: 1 });
-    } else if (r.status === "in_review" && waited >= 2) {
-      dues.push({ userIds: [r.requesterId], req: r, title: "Hasil desain menunggu kamu cek", line: `${r.title} menunggu kamu cek sejak ${waited} hari lalu.`, rank: 2 });
-    } else if (r.status === "needs_brief" && waited >= 2) {
-      dues.push({ userIds: [r.requesterId], req: r, title: "Brief belum dilengkapi", line: `${r.title} menunggu brief kamu sejak ${waited} hari lalu.`, rank: 3 });
-    } else if (r.status === "submitted" && waited >= escalationDays) {
-      dues.push({ userIds: team, req: r, title: "Brief belum dicek", line: `${r.title} dari ${r.department} belum dicek sejak ${waited} hari lalu.`, rank: 4 });
-    }
-  }
-
+  const dues = reminders(requests, users, today, escalationDays);
   const active = new Set(users.filter((u) => u.status === "active").map((u) => u.id));
-  const perUser = new Map<string, Due[]>();
+  const perUser = new Map<string, Reminder[]>();
   for (const d of dues) {
     for (const id of new Set(d.userIds)) if (id && active.has(id)) perUser.set(id, [...(perUser.get(id) ?? []), d]);
   }

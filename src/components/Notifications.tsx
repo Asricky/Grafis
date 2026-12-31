@@ -1,13 +1,16 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
-import { Bell, BellRing, RefreshCw } from "lucide-react";
+import { Bell, BellRing, ChevronRight, RefreshCw } from "lucide-react";
+import { relativeDay, todayWIB } from "../../shared/dates";
+import { WAIT_LABEL, type Waiting } from "../../shared/reminders";
 import type { ActivityFeedItem } from "../../shared/types";
 import { useSession } from "../app/session";
 import { activityVerb } from "../lib/activity";
 import { timeAgo } from "../lib/format";
 import { useRecentActivity } from "../lib/hooks";
+import { useWaiting } from "../lib/waiting";
 import { Sheet } from "./Sheet";
-import { Avatar, Button, cx, EmptyState, Skeleton } from "./ui";
+import { Avatar, Button, cx, EmptyState, Pill, Skeleton } from "./ui";
 
 // When the user last opened the list, per account. A tiny external store keeps every bell
 // on the page (top bar on phones, desktop bar) in step, and other tabs via `storage` events.
@@ -72,6 +75,45 @@ function FeedRow({ a, fresh, onPick }: { a: ActivityFeedItem; fresh: boolean; on
   );
 }
 
+/** How close the date is, as a tag: late in coral, today or tomorrow in amber. */
+function DueTag({ w }: { w: Waiting }) {
+  if (w.left === null) return w.waited > 0 ? <Pill>{w.waited} hari</Pill> : null;
+  const tone = w.left < 0 ? "coral" : w.left <= 1 ? "amber" : "slate";
+  return <Pill tone={tone}>{w.left < 0 ? `Lewat ${-w.left} hari` : relativeDay(w.req.publishDate, todayWIB())}</Pill>;
+}
+
+const SHOWN = 6;
+
+/** What waits on you now: a design to make or review, a brief to fix or check, a post to upload. */
+function WaitingList({ items, onPick, labelId }: { items: Waiting[]; onPick: () => void; labelId: string }) {
+  return (
+    <section aria-labelledby={labelId}>
+      <h3 id={labelId} className="px-2 pb-1 text-meta font-semibold text-muted">
+        Perlu kamu tindak lanjuti ({items.length})
+      </h3>
+      <ol className="space-y-1">
+        {items.slice(0, SHOWN).map((w) => (
+          <li key={w.req.id}>
+            <Link to={`/requests/${w.req.id}`} viewTransition onClick={onPick} className="press flex items-center gap-3 rounded-tile p-3 transition-colors hover:bg-surface-hover">
+              <span className="min-w-0 flex-1">
+                <span className="block text-label font-semibold text-orbit-deep">{WAIT_LABEL[w.kind]}</span>
+                <span className="block truncate text-sm font-semibold">{w.req.title}</span>
+              </span>
+              <DueTag w={w} />
+              <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ol>
+      {items.length > SHOWN && (
+        <Link to="/requests" viewTransition onClick={onPick} className="press mt-1 flex min-h-11 items-center px-3 text-meta font-semibold text-orbit-deep">
+          Lihat {items.length - SHOWN} lainnya di Antrean
+        </Link>
+      )}
+    </section>
+  );
+}
+
 function FeedSkeleton() {
   return (
     <div className="space-y-2" aria-hidden>
@@ -93,6 +135,8 @@ function FeedSkeleton() {
 export function NotificationBell({ className }: { className?: string }) {
   const { me } = useSession();
   const feed = useRecentActivity();
+  const waiting = useWaiting();
+  const todo = waiting.items;
   const seen = useSeen(me.id);
   const [open, setOpen] = useState(false);
   const [openedAt, setOpenedAt] = useState("");
@@ -122,7 +166,7 @@ export function NotificationBell({ className }: { className?: string }) {
         type="button"
         onClick={show}
         data-tour="bell"
-        aria-label={unread ? `Notifikasi, ${unread} baru` : "Notifikasi"}
+        aria-label={["Notifikasi", unread ? `${unread} baru` : "", todo.length ? `${todo.length} perlu kamu tindak lanjuti` : ""].filter(Boolean).join(", ")}
         title="Notifikasi"
         className={cx(
           // The reference's white round button; new activity adds a red dot with the count.
@@ -139,8 +183,15 @@ export function NotificationBell({ className }: { className?: string }) {
             {unread > 9 ? "9+" : unread}
           </span>
         )}
+        {/* Work waiting on you keeps a small amber dot until it moves on, news or not. */}
+        {unread === 0 && todo.length > 0 && <span className="absolute top-0 right-0 size-3 rounded-full bg-amber ring-2 ring-mist animate-dot-in" aria-hidden />}
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} title="Notifikasi" description="Kabar terbaru dari request yang bisa kamu lihat.">
+      <Sheet open={open} onClose={() => setOpen(false)} title="Notifikasi" description="Yang menunggu kamu, lalu kabar terbaru dari request yang bisa kamu lihat.">
+        {todo.length > 0 && (
+          <div className="-mx-2 mb-4">
+            <WaitingList items={todo} onPick={() => setOpen(false)} labelId={`${uid}-todo`} />
+          </div>
+        )}
         {feed.isPending ? (
           <FeedSkeleton />
         ) : feed.isError ? (

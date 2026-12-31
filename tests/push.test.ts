@@ -5,6 +5,7 @@ import { app } from "../server/app";
 import { getStore } from "../server/store";
 import { MAX_PUSH_DEVICES } from "../server/store/store";
 import { commentMessages, picsFor, reminderMessages, requestMessages } from "../server/push/notify";
+import { waitingFor } from "../shared/reminders";
 import { b64urlToBytes, bytesToB64url, concat, encryptPayload, hkdf, isPushEndpoint, sendPush, validPushKeys, vapidAuthorization, type VapidKeys } from "../server/push/webpush";
 import type { RequestItem, User } from "../shared/types";
 
@@ -431,13 +432,42 @@ describe("daily reminders", () => {
     const msgs = reminderMessages(requests, users, today, 2);
     const of = (id: string) => msgs.find((m) => m.userIds.includes(id));
     expect(of(social.id)).toMatchObject({ title: "Tayang besok", body: "Story Hari Ibu tayang besok.", url: "/requests/a", tag: "reminder" });
-    expect(of(designer.id)).toMatchObject({ title: "Desain belum dikirim", body: "Poster Lomba Bisnis tayang lusa, desainnya belum dikirim." });
+    // Every design in progress, the urgent one first.
+    expect(of(designer.id)).toMatchObject({ title: "2 request butuh perhatianmu", body: "Poster Lomba Bisnis tayang lusa, desainnya belum dikirim. Feed Natal tayang 30 Des 2026." });
     expect(of(pj.id)).toMatchObject({ title: "Hasil desain menunggu kamu cek", body: "Open Recruitment menunggu kamu cek sejak 3 hari lalu.", url: "/requests/c" });
     expect(of(picEkraf.id)).toMatchObject({ title: "Brief belum dicek", body: "Banner Seminar dari Ekraf belum dicek sejak 4 hari lalu." });
     // A returned brief one day old is not nagged yet; a blocked PIC hears nothing.
     expect(msgs.some((m) => m.body.includes("Rekap Bulanan"))).toBe(false);
     expect(of(blocked.id)).toBeUndefined();
     expect(msgs.every((m) => m.userIds.length === 1)).toBe(true);
+  });
+
+  it("reminds a designer of late work and the PJ of a design from the next day", () => {
+    const late = req({ id: "a", title: "Poster Telat", status: "in_progress", publishDate: "2026-12-14", designerId: designer.id });
+    expect(reminderMessages([late], users, today, 2)).toMatchObject([
+      { userIds: [designer.id], title: "Jadwal tayang sudah lewat", body: "Poster Telat seharusnya tayang 14 Des 2026, desainnya belum dikirim." },
+    ]);
+    const quiet = req({ id: "b", title: "Feed Tanpa Tanggal", status: "in_progress", publishDate: "", designerId: designer.id });
+    expect(reminderMessages([quiet], users, today, 2)).toMatchObject([{ title: "Desain yang sedang kamu kerjakan", body: "Feed Tanpa Tanggal belum punya tanggal tayang." }]);
+    const fresh = req({ id: "c", title: "Story Baru", status: "in_review", statusAt: at(today) });
+    expect(reminderMessages([fresh], users, today, 2)).toEqual([]);
+    const yesterday = { ...fresh, statusAt: at("2026-12-14") };
+    expect(reminderMessages([yesterday], users, today, 2)).toMatchObject([{ userIds: [pj.id], title: "Hasil desain menunggu kamu cek" }]);
+  });
+
+  it("lists what waits on one person, for the bell", () => {
+    const list = [
+      req({ id: "a", status: "in_progress", publishDate: "2026-12-20", designerId: designer.id }),
+      req({ id: "b", status: "in_progress", publishDate: "2026-12-14", designerId: designer.id }),
+      req({ id: "c", status: "in_review", statusAt: at(today) }),
+      req({ id: "d", status: "done", designerId: designer.id }),
+    ];
+    expect(waitingFor(designer.id, list, users, today).map((w) => [w.req.id, w.kind, w.left])).toEqual([
+      ["b", "design", -1],
+      ["a", "design", 5],
+    ]);
+    // A design delivered today already waits on the PJ, though the push waits a day.
+    expect(waitingFor(pj.id, list, users, today).map((w) => [w.req.id, w.kind])).toEqual([["c", "review"]]);
   });
 
   it("sums up several items for one person", () => {

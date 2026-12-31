@@ -25,7 +25,7 @@ Beranda tim DCM di laptop: request aktif per tahap, pintasan, dan jadwal tayang 
 - **Pantau status:** lihat request kamu dan request divisimu, dari brief sampai tayang.
 - **Setujui atau minta revisi:** cek hasil desain langsung dari HP.
 - **Kalender tayang:** lihat jadwal semua divisi biar nggak bentrok.
-- **Notifikasi:** lonceng di atas memberi tahu tiap ada kabar dari tim DCM. Kalau aplikasinya sudah dipasang di layar utama, aplikasi menawarkan notifikasi di HP: kabar saat brief diterima atau dikembalikan, saat hasil desain siap dicek, saat jadwal tayang berubah, dan saat ada komentar baru. Tiap pagi ada pengingat kalau ada yang menunggu kamu. Bisa dinyalakan atau dimatikan kapan saja di Akun.
+- **Notifikasi:** lonceng di atas memberi tahu tiap ada kabar dari tim DCM. Kalau aplikasinya sudah dipasang di layar utama, aplikasi menawarkan notifikasi di HP: kabar saat brief diterima atau dikembalikan, saat hasil desain siap dicek, saat jadwal tayang berubah, dan saat ada komentar baru. Di bagian atas lonceng ada daftar **Perlu kamu tindak lanjuti**: hasil desain yang menunggu kamu cek dan brief yang perlu dilengkapi. Tiap pagi ada pengingat kalau hasil desain sudah menunggu sejak kemarin atau brief belum dilengkapi dua hari. Bisa dinyalakan atau dimatikan kapan saja di Akun.
 - **Selalu versi terbaru:** begitu ada pembaruan, muncul ajakan untuk memuat ulang.
 - **Cari cepat:** tombol kaca pembesar membuka pencarian untuk menu, format, dan request.
 - **Tur singkat:** waktu pertama masuk, aplikasi mengajak kamu keliling enam langkah. Mau lihat lagi? Buka Akun, lalu Putar tur lagi.
@@ -40,9 +40,11 @@ PJ cuma membuat request dan memantau prosesnya. Desain dan produksi tetap dikerj
 - Lihat antrean, jadwal tayang, dan statistik request.
 - Atur pengguna (setujui akun baru, ubah peran, blokir, hapus akun), aturan, divisi, dan proker.
 - Impor dari Content Matrix, atau nyalakan sinkron dua arah supaya aplikasi dan matrix selalu sama.
-- Catat task proker DCM di **Kalender > Tracker Proker**: PIC, deadline, status, link bukti, ringkasan per proker dan per divisi, dan Referensi Drive tim.
+- Catat task proker DCM di **Kalender > Tracker Proker**: PIC, deadline, status, link bukti, ringkasan per proker dan per divisi, dan Referensi Drive tim. Request di antrean ikut muncul di sana sendiri (tanda "Antrean") dan mengikuti statusnya; task lain tetap bisa ditambah manual.
+- Lihat di mana tiap desainer sedang bertugas di **Kalender > Tracker Designer**, termasuk request yang belum punya desainer. Tombol **Salin untuk Sheets** menyalin tabelnya untuk ditempel di sheet Tracker Designer.
 - Dapat notifikasi di HP saat ada request baru dari divisi yang kamu pegang sebagai PIC, saat kamu ditugaskan, saat PJ minta revisi, saat jadwal tayang berubah, dan saat ada komentar. Akun baru yang menunggu persetujuan juga dikabarkan ke semua admin.
-- Pengingat tiap pagi (mulai jam 07.00 WIB): konten yang tayang hari ini atau besok untuk sosmed, desain yang belum dikirim padahal tayang dua hari lagi untuk desainer, dan brief yang belum dicek untuk PIC.
+- Lonceng notifikasi menampilkan **Perlu kamu tindak lanjuti**: desain yang sedang kamu kerjakan, brief yang perlu dicek, konten yang perlu diunggah. PJ melihat desain yang menunggu dicek dan brief yang perlu dilengkapi.
+- Pengingat tiap pagi (mulai jam 07.00 WIB): konten yang tayang hari ini atau besok untuk sosmed, semua desain yang sedang dikerjakan untuk desainer (yang tayang dua hari lagi atau sudah lewat paling atas), dan brief yang belum dicek untuk PIC.
 
 ## Cara kerjanya
 

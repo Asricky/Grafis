@@ -1,12 +1,16 @@
 // Tracker Proker: DCM's own task list per work programme (proker), for admins only.
-// It lives apart from design requests: its own tabs, its own routes, its own Query keys. Nothing
-// here reads or changes a request, and the Content Matrix sync never sees these tabs.
+// It lives apart from design requests: its own tabs, its own routes, its own Query keys. The
+// requests in the queue also show here as tasks (`requestTasks`), worked out on every read and
+// never stored, so they follow the queue by themselves. Nothing here changes a request, and the
+// Content Matrix sync never sees these tabs.
 // Shared by the browser and the Worker, so no DOM and no Node APIs.
 
 import { z } from "zod";
-import type { Tone } from "./constants";
-import { isDate } from "./dates";
+import type { Status, Tone } from "./constants";
+import { isDate, wibDateOf } from "./dates";
 import { optionalUrl } from "./schemas";
+import type { Department, RequestItem } from "./types";
+import { designersOf } from "./workflow";
 
 // ---------------------------------------------------------------------------
 // Vocabulary
@@ -80,6 +84,18 @@ export interface ProkerTask {
   /** Set when archived. Archived tasks leave the list and the summary but stay in the sheet. */
   archivedAt: string;
   version: number;
+  /** Set on a task that mirrors a request in the queue. It opens the request, never an editor. */
+  requestId?: string;
+  requestCode?: string;
+  /** The PIC names to show when they come from the request (a designer may have no account). */
+  picLabel?: string;
+  /** The proker name to show when no tracker category matches the request's division. */
+  categoryLabel?: string;
+}
+
+/** Whether a task mirrors a request from the queue. */
+export function fromQueue(task: Pick<ProkerTask, "requestId">): boolean {
+  return !!task.requestId;
 }
 
 export interface ProkerCategory {
@@ -214,7 +230,7 @@ export function summarize(tasks: ProkerTask[], categories: ProkerCategory[], div
     let p = programs.get(t.categoryId);
     if (!p) {
       const cat = categories.find((c) => c.id === t.categoryId);
-      p = { key: t.categoryId, label: cat?.label ?? "Tanpa proker", ...emptyCounts() };
+      p = { key: t.categoryId, label: cat?.label ?? t.categoryLabel ?? "Tanpa proker", ...emptyCounts() };
       programs.set(t.categoryId, p);
     }
     count(p, t, today);
@@ -233,6 +249,102 @@ export function summarize(tasks: ProkerTask[], categories: ProkerCategory[], div
     byProgram: [...programs.values()].map((r) => finish(r) as ProkerSummaryRow),
     byDivision: [...divisions.values()].sort((a, b) => order(a.key) - order(b.key)).map((r) => finish(r) as ProkerSummaryRow),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Tasks from the queue
+
+/** Divisions whose names differ from the tracker's proker names. Aliases from Pengaturan add more. */
+const DIVISION_HINTS: Record<string, string[]> = {
+  "dewan pengawas": ["dewas"],
+  exconn: ["eksternal", "external"],
+  ekraf: ["entre", "entrepreneur"],
+};
+
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** The tracker proker a request's division belongs to: same name, an alias, or one that starts the other. */
+export function categoryForDivision(division: string, departments: Pick<Department, "name" | "aliases">[], categories: ProkerCategory[]): ProkerCategory | undefined {
+  const dept = departments.find((d) => squash(d.name) === squash(division));
+  const names = [division, ...(dept?.aliases ?? []), ...(DIVISION_HINTS[squash(division)] ?? [])].map(squash).filter(Boolean);
+  const live = categories.filter((c) => c.active);
+  const exact = live.find((c) => names.includes(squash(c.label)));
+  if (exact) return exact;
+  return live.find((c) => {
+    const label = squash(c.label);
+    return label.length >= 4 && names.some((n) => n.length >= 4 && (n.startsWith(label) || label.startsWith(n)));
+  });
+}
+
+/** A request's step as a tracker status. Cancelled and rejected requests leave the tracker. */
+export function prokerStatusOf(status: Status, revisions: number): ProkerStatus | null {
+  switch (status) {
+    case "submitted":
+    case "needs_brief":
+      return "todo";
+    case "in_progress":
+      return revisions > 0 ? "revisi" : "in_progress";
+    case "in_review":
+      return "in_progress";
+    case "ready":
+    case "done":
+      return "done";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The queue's requests as tracker tasks, so the tracker follows the queue without anyone typing
+ * them in. The designers are the PICs (sosmed for an upload, the PIC konten while nobody is set),
+ * the publish date is the deadline, the result or the post is the evidence. Read-only: the id
+ * starts with "req-" and the request's own page is where it changes.
+ */
+export function requestTasks(requests: RequestItem[], categories: ProkerCategory[], departments: Pick<Department, "name" | "aliases">[]): ProkerTask[] {
+  const out: ProkerTask[] = [];
+  for (const r of requests) {
+    const status = prokerStatusOf(r.status, r.designRevisions);
+    if (!status) continue;
+    const designers = designersOf(r);
+    const people =
+      r.service === "design" && designers.length
+        ? designers
+        : r.socialId || r.socialName
+          ? [{ id: r.socialId, name: r.socialName }]
+          : r.picId || r.picName
+            ? [{ id: r.picId, name: r.picName }]
+            : [];
+    const ids = [...new Set(people.map((p) => p.id).filter(Boolean))];
+    const category = categoryForDivision(r.department, departments, categories);
+    const start = wibDateOf(r.submittedAt || r.createdAt);
+    const done = status === "done" ? wibDateOf(r.statusAt || r.updatedAt) : "";
+    out.push({
+      id: `req-${r.id}`,
+      categoryId: category?.id ?? `division:${squash(r.department)}`,
+      categoryLabel: category?.label ?? (r.department || "Tanpa divisi"),
+      title: r.title,
+      pic1Id: ids[0] ?? "",
+      pic2Id: ids[1] ?? "",
+      pic3Id: ids[2] ?? "",
+      picLabel: people.map((p) => p.name).filter(Boolean).join(", "),
+      startDate: start,
+      deadline: r.publishDate,
+      completedDate: done && done >= start ? done : "",
+      status,
+      evidenceUrl: r.postUrl || r.resultUrl,
+      notes: "",
+      importKey: "",
+      createdAt: r.createdAt,
+      createdBy: r.requesterId,
+      updatedAt: r.updatedAt,
+      updatedBy: "",
+      archivedAt: "",
+      version: r.version,
+      requestId: r.id,
+      requestCode: r.code,
+    });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
