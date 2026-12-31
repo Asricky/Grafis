@@ -223,6 +223,25 @@ Never set `DEV_LOGIN` in Cloudflare. Secret changes apply to the next deployment
 
 To install the app on a phone: in Chrome on Android, open the menu and choose **Install app**. On an iPhone, open the site in Safari and choose **Share > Add to Home Screen**. The **Akun** page shows the same steps.
 
+## Part 5: Changes from contributors
+
+Contributors open a pull request to `main` and need no Cloudflare access. `.github/workflows/check.yml` runs the typecheck, tests and build on each one. It deploys nothing.
+
+A maintainer then:
+
+1. Reads the changes and waits for the check to pass.
+2. Merges the pull request.
+3. Pulls `main` and deploys it:
+
+   ```powershell
+   git switch main
+   git pull
+   npm ci
+   npm run deploy
+   ```
+
+Keep Cloudflare tokens out of the repository's secrets. A token that can deploy this project can change every Pages project on the same account, and anyone with write access could use it through a workflow.
+
 ## Security notes
 
 - Every deploy also stays online at its own address, such as `https://1a2b3c4d.dcmworkspace.pages.dev`, with the same secrets and the same spreadsheet. After a deploy that fixes a security issue, delete the older deployments in the Cloudflare dashboard (**Workers & Pages > dcmworkspace > Deployments**) or with `wrangler pages deployment delete <id> --project-name dcmworkspace`.
